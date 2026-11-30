@@ -469,11 +469,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#why-a-crossbar" id="toc-why-a-crossbar" class="nav-link" data-scroll-target="#why-a-crossbar"><span class="header-section-number">15.5.1</span> Why a crossbar?</a></li>
   <li><a href="#structure" id="toc-structure" class="nav-link" data-scroll-target="#structure"><span class="header-section-number">15.5.2</span> Structure</a></li>
   <li><a href="#address-decoding" id="toc-address-decoding" class="nav-link" data-scroll-target="#address-decoding"><span class="header-section-number">15.5.3</span> Address decoding</a></li>
-  <li><a href="#sec-xbar-arrays" id="toc-sec-xbar-arrays" class="nav-link" data-scroll-target="#sec-xbar-arrays"><span class="header-section-number">15.5.4</span> Selects, requests, and grants</a></li>
-  <li><a href="#arbitration" id="toc-arbitration" class="nav-link" data-scroll-target="#arbitration"><span class="header-section-number">15.5.5</span> Arbitration</a></li>
-  <li><a href="#routing-the-responses" id="toc-routing-the-responses" class="nav-link" data-scroll-target="#routing-the-responses"><span class="header-section-number">15.5.6</span> Routing the responses</a></li>
-  <li><a href="#two-masters-one-slave" id="toc-two-masters-one-slave" class="nav-link" data-scroll-target="#two-masters-one-slave"><span class="header-section-number">15.5.7</span> Two masters, one slave</a></li>
-  <li><a href="#unmapped-addresses" id="toc-unmapped-addresses" class="nav-link" data-scroll-target="#unmapped-addresses"><span class="header-section-number">15.5.8</span> Unmapped addresses</a></li>
+  <li><a href="#arbitration" id="toc-arbitration" class="nav-link" data-scroll-target="#arbitration"><span class="header-section-number">15.5.4</span> Arbitration</a></li>
+  <li><a href="#arbiters-and-request-multiplexing" id="toc-arbiters-and-request-multiplexing" class="nav-link" data-scroll-target="#arbiters-and-request-multiplexing"><span class="header-section-number">15.5.5</span> Arbiters and request multiplexing</a></li>
+  <li><a href="#sec-xbar-arrays" id="toc-sec-xbar-arrays" class="nav-link" data-scroll-target="#sec-xbar-arrays"><span class="header-section-number">15.5.6</span> Selects, requests, and grants</a></li>
+  <li><a href="#routing-the-responses" id="toc-routing-the-responses" class="nav-link" data-scroll-target="#routing-the-responses"><span class="header-section-number">15.5.7</span> Routing the responses</a></li>
+  <li><a href="#two-masters-one-slave" id="toc-two-masters-one-slave" class="nav-link" data-scroll-target="#two-masters-one-slave"><span class="header-section-number">15.5.8</span> Two masters, one slave</a></li>
+  <li><a href="#unmapped-addresses" id="toc-unmapped-addresses" class="nav-link" data-scroll-target="#unmapped-addresses"><span class="header-section-number">15.5.9</span> Unmapped addresses</a></li>
   </ul></li>
   <li><a href="#summary" id="toc-summary" class="nav-link" data-scroll-target="#summary"><span class="header-section-number">15.6</span> Summary</a></li>
   </ul></li>
@@ -654,12 +655,39 @@ Comparison with FPRO
 <section id="two-masters" class="level3" data-number="15.4.1">
 <h3 data-number="15.4.1" class="anchored" data-anchor-id="two-masters"><span class="header-section-number">15.4.1</span> Two masters</h3>
 <p>The processor is the <code>hipv_core</code> module that we built in the previous chapters. For the SoC, what matters is its interface: a clock, a reset, and two OBI master ports. The <strong>instruction port</strong> belongs to the IFU. It only reads, and it fetches an instruction from the address of the PC. The <strong>data port</strong> belongs to the LSU. It reads for loads and writes for stores, and it uses the full request side of OBI with <code>we</code>, <code>be</code> and <code>wdata</code>.</p>
+<p>In <code>hipv_soc</code>, the processor is a single instance of <code>hipv_core</code>:</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>  hipv_core core<span class="dt">(.clk</span>(clk),<span class="dt"> .reset</span>(reset),</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>                 .ObiIReq(ObiIReq),<span class="dt"> .ObiIGnt</span>(ObiIGnt),<span class="dt"> .ObiIAddr</span>(ObiIAddr),</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>                 .ObiIRvalid(ObiIRvalid),<span class="dt"> .ObiIRdata</span>(ObiIRdata),</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>                 .ObiDReq(ObiDReq),<span class="dt"> .ObiDGnt</span>(ObiDGnt),<span class="dt"> .ObiDAddr</span>(ObiDAddr),</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>                 .ObiDWe(ObiDWe),<span class="dt"> .ObiDBe</span>(ObiDBe),<span class="dt"> .ObiDWdata</span>(ObiDWdata),</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>                 .ObiDRvalid(ObiDRvalid),<span class="dt"> .ObiDRdata</span>(ObiDRdata));</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The prefix of a port name tells us which master it belongs to: <code>ObiI</code> for the instruction port and <code>ObiD</code> for the data port. The two ports show the difference that we described above. The instruction port has only five signals, because a fetch needs no <code>We</code>, <code>Be</code> or <code>Wdata</code>. The data port has all eight. Every port is connected to a local signal with the same name, so the instance only gives names to the wires of the core. The connection to the crossbar is made separately, with plain <code>assign</code> statements, and this keeps the instance readable and the wiring easy to check line by line.</p>
 <p>The crossbar numbers its masters, and the numbers are constants of the SoC package: <code>MASTER_D = 0</code> for the data port and <code>MASTER_I = 1</code> for the instruction port. The order is not an accident. The lowest index has the highest priority in the default arbitration, so data accesses win over instruction fetches. We return to this in the section on arbitration.</p>
+<p>For the data port, the wiring is one to one. The request signals of the core drive master <code>MASTER_D</code> of the crossbar, and the response signals of that master drive the core:</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> MReq[MASTER_D]              = ObiDReq;</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> MAddr[MASTER_D*<span class="dv">32</span> +: <span class="dv">32</span>]    = ObiDAddr;</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> MWe[MASTER_D]               = ObiDWe;</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> MBe[MASTER_D*<span class="dv">4</span> +: <span class="dv">4</span>]        = ObiDBe;</span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> MWdata[MASTER_D*<span class="dv">32</span> +: <span class="dv">32</span>]   = ObiDWdata;</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> ObiDGnt                     = MGnt[MASTER_D];</span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> ObiDRvalid                  = MRvalid[MASTER_D];</span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> ObiDRdata                   = MRdata[MASTER_D*<span class="dv">32</span> +: <span class="dv">32</span>];</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
 <p>The crossbar has the same ports for both masters, and the instruction master does not write. The top level therefore ties off the write side of the instruction port:</p>
-<div class="sourceCode" id="cb3"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> MWe[MASTER_I]             = <span class="bn">1'b0</span>;      <span class="co">// fetch never writes</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> MBe[MASTER_I*<span class="dv">4</span> +: <span class="dv">4</span>]      = <span class="bn">4'b1111</span>;</span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> MWdata[MASTER_I*<span class="dv">32</span> +: <span class="dv">32</span>] = <span class="bn">32'b0</span>;</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
-<p>The expression <code>[MASTER_I*4 +: 4]</code> is an indexed part select. It takes 4 bits that start at bit <code>MASTER_I*4</code>. The crossbar ports are <em>flattened</em>: master <code>m</code> occupies the bits <code>[m*32 +: 32]</code> of the address vector, bit <code>m</code> of the request, and so on. The reason is the coding standard of the project, which does not allow arrays of signals as module ports. Inside the crossbar, arrays are used freely.</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> MWe[MASTER_I]             = <span class="bn">1'b0</span>;      <span class="co">// fetch never writes</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> MBe[MASTER_I*<span class="dv">4</span> +: <span class="dv">4</span>]      = <span class="bn">4'b1111</span>;</span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> MWdata[MASTER_I*<span class="dv">32</span> +: <span class="dv">32</span>] = <span class="bn">32'b0</span>;</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The expression <code>[MASTER_I*4 +: 4]</code> is an indexed part select. It takes 4 bits that start at bit <code>MASTER_I*4</code>. The crossbar ports are <em>flattened</em>: each signal is one long vector, made of one slice per master (<a href="#fig-xbar-flatten" class="quarto-xref">Figure&nbsp;<span>15.2</span></a>). Master <code>m</code> occupies the bits <code>[m*32 +: 32]</code> of the address vector, the bits <code>[m*4 +: 4]</code> of the byte enables, and bit <code>m</code> of the request. The data master has index 0, so it sits at the low end of every vector, and the instruction master sits right above it. The reason is the coding standard of the project, which does not allow arrays of signals as module ports. Inside the crossbar, arrays are used freely.</p>
+<div id="fig-xbar-flatten" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-xbar-flatten-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/xbar-flatten.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-xbar-flatten-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;15.2: Flattened master ports of the crossbar. Each signal is one vector with a slice for each master. Master <code>m</code> owns the slice <code>[m*W +: W]</code>, where <code>W</code> is the width of the signal: 32 for the address, 4 for the byte enables, and 1 for the request. The byte enables of the instruction master are tied to <code>4'b1111</code>.
+</figcaption>
+</figure>
+</div>
 <p>Both masters keep <strong>at most one transaction outstanding</strong>. The IFU and the LSU each wait for <code>rvalid</code> before they issue a new request. This is a property of the processor, and it matters for the interconnect, as we will see when we route the responses.</p>
 </section>
 <section id="what-the-processor-does-not-have-yet" class="level3" data-number="15.4.2">
@@ -677,12 +705,12 @@ Comparison with FPRO
 <img src="../images/blocks/xbar-matrix.svg" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-xbar-matrix-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;15.2: The crossbar as a matrix. A horizontal wire for each master, a vertical wire for each slave, and a crosspoint at every intersection. Only the filled crosspoints connect a master to a slave. Red marks the active paths. Left: the masters access different slaves, so both are connected at once. Right: both want the DMEM, so the arbiter connects only one.
+Figure&nbsp;15.3: The crossbar as a matrix. A horizontal wire for each master, a vertical wire for each slave, and a crosspoint at every intersection. Only the filled crosspoints connect a master to a slave. Red marks the active paths. Left: the masters access different slaves, so both are connected at once. Right: both want the DMEM, so the arbiter connects only one.
 </figcaption>
 </figure>
 </div>
 <p>The core has two masters that work at the same time. The IFU fetches instructions continuously, and the LSU accesses data whenever a load or a store passes the Memory stage. On a shared bus, one of them would always have to wait while the other one uses the bus. A <strong>crossbar</strong> gives every master a path to every slave, so an instruction fetch and a load or a store to <em>different</em> slaves proceed in the same cycles. Only accesses to the <em>same</em> slave are serialized.</p>
-<p><a href="#fig-xbar-matrix" class="quarto-xref">Figure&nbsp;<span>15.2</span></a> shows why the structure is called a crossbar. Draw a wire for each master as a row and a wire for each slave as a column. Every intersection holds a <strong>crosspoint</strong>, a switch that can connect that master to that slave. A shared bus would have a single wire for everybody, so only one crosspoint could be on at any time. In the crossbar, any set of crosspoints can be on at once, as long as no row and no column has two of them. A master can be connected to only one slave at a time, because it has one transaction outstanding, and a slave can serve only one master at a time, because it handles one access at a time. On the left of the figure, the data master is connected to the GPIO and the instruction master to the IMEM, and the two transfers run in parallel. On the right, both masters want the DMEM. They would need two crosspoints in the same column, so the arbiter connects one, and the other waits.</p>
+<p><a href="#fig-xbar-matrix" class="quarto-xref">Figure&nbsp;<span>15.3</span></a> shows why the structure is called a crossbar. Draw a wire for each master as a row and a wire for each slave as a column. Every intersection holds a <strong>crosspoint</strong>, a switch that can connect that master to that slave. A shared bus would have a single wire for everybody, so only one crosspoint could be on at any time. In the crossbar, any set of crosspoints can be on at once, as long as no row and no column has two of them. A master can be connected to only one slave at a time, because it has one transaction outstanding, and a slave can serve only one master at a time, because it handles one access at a time. On the left of the figure, the data master is connected to the GPIO and the instruction master to the IMEM, and the two transfers run in parallel. On the right, both masters want the DMEM. They would need two crosspoints in the same column, so the arbiter connects one, and the other waits.</p>
 <p>The crosspoints are not separate switches in the hardware. The matrix of the figure returns later as signals, in the section on selects, requests, and grants: the rows are <code>SlaveSel[m]</code>, and the columns are <code>SlaveReqM[s]</code>. A crosspoint is on when the arbiter of its slave grants its master.</p>
 <p>The price is hardware: each slave needs its own selection logic for its masters, and each master needs its own decoder. With two masters and five slaves, this is small. The crossbar is combinational logic. The path from the request of a master to the port of a slave, and the grant and the response on the way back, pass through the decoder, the arbiter and the multiplexers within the same clock cycle. The crossbar therefore adds no pipeline stage and no extra cycle to an access. Only a few registers hold its state: which slaves are busy, and which slave owes each master a response.</p>
 </section>
@@ -694,63 +722,467 @@ Figure&nbsp;15.2: The crossbar as a matrix. A horizontal wire for each master, a
 <img src="../images/blocks/xbar.svg" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-xbar-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;15.3: Inside <code>obi_xbar</code>. Each master has a decoder, and its slave select is distributed to every slave. Each slave has an arbiter that picks one requesting master, and a multiplexer that passes the address phase of the winner. The pending slave registers route the responses back.
+Figure&nbsp;15.4: Inside <code>obi_xbar</code>. Each master has a decoder, and its slave select is distributed to every slave. Each slave has an arbiter that picks one requesting master, and a multiplexer that passes the address phase of the winner. The pending slave registers route the responses back. The dashed lines mark the boundary of <code>obi_xbar</code>, between the core on the left and the slaves on the right.
 </figcaption>
 </figure>
 </div>
-<p>The crossbar, <code>obi_xbar</code>, has the two phases of OBI built into its structure (<a href="#fig-xbar" class="quarto-xref">Figure&nbsp;<span>15.3</span></a>).</p>
+<p>The crossbar, <code>obi_xbar</code>, has the two phases of OBI built into its structure (<a href="#fig-xbar" class="quarto-xref">Figure&nbsp;<span>15.4</span></a>).</p>
 <p>In the <strong>address phase</strong>, each master has a <strong>decoder</strong> that turns the address into a one-hot slave select. For each slave, an <strong>arbiter</strong> collects the masters that want this slave, and picks one. A <strong>request multiplexer</strong> then passes the address, <code>we</code>, <code>be</code> and <code>wdata</code> of the winner to the slave port, and the grant goes back to the winner.</p>
 <p>In the <strong>response phase</strong>, OBI has no transaction ID, so the crossbar must remember where the response will come from. Each master has a pair of <strong>pending slave registers</strong> that record which slave owes it an answer.</p>
 <p>Besides these, there is an internal <strong>error responder</strong> for the addresses that belong to no slave.</p>
+<p>Before we look inside these blocks, we need the boundary of the crossbar, the interface of <code>obi_xbar</code>:</p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">module</span> obi_xbar #(<span class="kw">parameter</span> NUM_MASTERS = hipv_soc_pkg::NUM_MASTERS,</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>                  <span class="kw">parameter</span> NUM_SLAVES  = hipv_soc_pkg::NUM_SLAVES) (</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span>                        clk, reset,</span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>  <span class="co">// master ports (flattened)</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [NUM_MASTERS<span class="dv">-1</span>:<span class="dv">0</span>]      MReq,</span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span> [NUM_MASTERS<span class="dv">-1</span>:<span class="dv">0</span>]      MGnt,</span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [NUM_MASTERS*<span class="dv">32-1</span>:<span class="dv">0</span>]   MAddr,</span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [NUM_MASTERS<span class="dv">-1</span>:<span class="dv">0</span>]      MWe,</span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [NUM_MASTERS*<span class="dv">4-1</span>:<span class="dv">0</span>]    MBe,</span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [NUM_MASTERS*<span class="dv">32-1</span>:<span class="dv">0</span>]   MWdata,</span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span> [NUM_MASTERS<span class="dv">-1</span>:<span class="dv">0</span>]      MRvalid,</span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span> [NUM_MASTERS*<span class="dv">32-1</span>:<span class="dv">0</span>]   MRdata,</span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a>  <span class="co">// slave ports (flattened)</span></span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span> [NUM_SLAVES<span class="dv">-1</span>:<span class="dv">0</span>]       SReq,</span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [NUM_SLAVES<span class="dv">-1</span>:<span class="dv">0</span>]       SGnt,</span>
+<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span> [NUM_SLAVES*<span class="dv">32-1</span>:<span class="dv">0</span>]    SAddr,</span>
+<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span> [NUM_SLAVES<span class="dv">-1</span>:<span class="dv">0</span>]       SWe,</span>
+<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span> [NUM_SLAVES*<span class="dv">4-1</span>:<span class="dv">0</span>]     SBe,</span>
+<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span> [NUM_SLAVES*<span class="dv">32-1</span>:<span class="dv">0</span>]    SWdata,</span>
+<span id="cb6-20"><a href="#cb6-20" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [NUM_SLAVES<span class="dv">-1</span>:<span class="dv">0</span>]       SRvalid,</span>
+<span id="cb6-21"><a href="#cb6-21" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [NUM_SLAVES*<span class="dv">32-1</span>:<span class="dv">0</span>]    SRdata);</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The ports come in two groups, and each group carries the eight OBI signals that we know from the previous chapter. The prefix <code>M</code> marks the side of the masters, and the prefix <code>S</code> marks the side of the slaves. The two groups are mirror images of each other. Toward the masters, the crossbar behaves as a slave: <code>req</code>, <code>addr</code>, <code>we</code>, <code>be</code> and <code>wdata</code> are inputs, and <code>gnt</code>, <code>rvalid</code> and <code>rdata</code> are outputs. Toward the slaves, the crossbar behaves as a master, so every direction is reversed. This is what makes the crossbar invisible to both sides. The core sees an ordinary OBI slave, each slave sees an ordinary OBI master, and neither of them needs to know that other masters and slaves exist.</p>
+<p>Both groups are flattened in the same way as the master ports in <a href="#fig-xbar-flatten" class="quarto-xref">Figure&nbsp;<span>15.2</span></a>. Slave <code>s</code> occupies bit <code>s</code> of <code>SReq</code>, the bits <code>[s*32 +: 32]</code> of <code>SAddr</code>, and so on. The width of every vector follows from two parameters, <code>NUM_MASTERS</code> and <code>NUM_SLAVES</code>, whose defaults come from <code>hipv_soc_pkg</code>. There is no parameter for the arbitration policy. The crossbar always uses the fixed priority that we describe in the section on arbitration.</p>
+<p>Most of the crossbar is combinational, but it still has <code>clk</code> and <code>reset</code>, because of the few registers that we mentioned above: the busy flags of the slaves and the pending slave registers of the masters.</p>
+<p>In <code>hipv_soc</code>, the crossbar is instantiated with the constants of the package, and all its ports are connected by name to the flattened vectors of the top level:</p>
+<div class="sourceCode" id="cb7"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>  obi_xbar #<span class="dt">(.NUM_MASTERS</span>(NUM_MASTERS),<span class="dt"> .NUM_SLAVES</span>(NUM_SLAVES)) xbar(</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>    .clk(clk),<span class="dt"> .reset</span>(reset),</span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>    .MReq(MReq),<span class="dt"> .MGnt</span>(MGnt),<span class="dt"> .MAddr</span>(MAddr),<span class="dt"> .MWe</span>(MWe),<span class="dt"> .MBe</span>(MBe),</span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>    .MWdata(MWdata),<span class="dt"> .MRvalid</span>(MRvalid),<span class="dt"> .MRdata</span>(MRdata),</span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>    .SReq(SReq),<span class="dt"> .SGnt</span>(SGnt),<span class="dt"> .SAddr</span>(SAddr),<span class="dt"> .SWe</span>(SWe),<span class="dt"> .SBe</span>(SBe),</span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>    .SWdata(SWdata),<span class="dt"> .SRvalid</span>(SRvalid),<span class="dt"> .SRdata</span>(SRdata));</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The <code>M</code> vectors are the ones that we filled from the ports of the core in the previous section. The top level slices the <code>S</code> vectors in the same way and connects them to the memory and the peripherals, which the following chapters describe.</p>
 </section>
 <section id="address-decoding" class="level3" data-number="15.5.3">
 <h3 data-number="15.5.3" class="anchored" data-anchor-id="address-decoding"><span class="header-section-number">15.5.3</span> Address decoding</h3>
-<p>The decoder <code>obi_decoder</code> is purely combinational, and there is one instance for each master. A region is a block of addresses that share their upper bits, so the decoder compares only the upper bits of the address with the same bits of the base:</p>
-<div class="sourceCode" id="cb4"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">localparam</span> <span class="kw">int</span> <span class="kw">unsigned</span> MEM_LSB    = <span class="dv">16</span>;  <span class="co">// memories are 64 KiB: compare Addr[31:16]</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">localparam</span> <span class="kw">int</span> <span class="kw">unsigned</span> PERIPH_LSB = <span class="dv">12</span>;  <span class="co">// peripherals are 4 KiB: compare Addr[31:12]</span></span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">always_comb</span> <span class="kw">begin</span></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    SlaveSel = '<span class="dv">0</span>;</span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    SlaveSel[SLAVE_IMEM]  = (Addr[<span class="dv">31</span>:MEM_LSB]    == IMEM_BASE[<span class="dv">31</span>:MEM_LSB]);</span>
-<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    SlaveSel[SLAVE_DMEM]  = (Addr[<span class="dv">31</span>:MEM_LSB]    == DMEM_BASE[<span class="dv">31</span>:MEM_LSB]);</span>
-<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    SlaveSel[SLAVE_UART]  = (Addr[<span class="dv">31</span>:PERIPH_LSB] == UART_BASE[<span class="dv">31</span>:PERIPH_LSB]);</span>
-<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    SlaveSel[SLAVE_TIMER] = (Addr[<span class="dv">31</span>:PERIPH_LSB] == TIMER_BASE[<span class="dv">31</span>:PERIPH_LSB]);</span>
-<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    SlaveSel[SLAVE_GPIO]  = (Addr[<span class="dv">31</span>:PERIPH_LSB] == GPIO_BASE[<span class="dv">31</span>:PERIPH_LSB]);</span>
-<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>  <span class="kw">end</span></span>
-<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> DecErr = ~|SlaveSel;</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The decoder, <code>obi_decoder</code>, is purely combinational, and its interface is small:</p>
+<div class="sourceCode" id="cb8"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="kw">module</span> obi_decoder</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">import</span> hipv_soc_pkg::*;</span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>  (<span class="kw">input</span>  <span class="kw">logic</span> [<span class="dv">31</span>:<span class="dv">0</span>]           Addr,</span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>   <span class="kw">output</span> <span class="kw">logic</span> [NUM_SLAVES<span class="dv">-1</span>:<span class="dv">0</span>] SlaveSel,</span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>   <span class="kw">output</span> <span class="kw">logic</span>                  DecErr);</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The decoder has one input, the 32-bit address of one master, and two outputs. <code>SlaveSel</code> has one bit for each slave, and the bit of the slave that owns the address is 1. <code>DecErr</code> is 1 when the address belongs to no slave. There is no clock and no reset, because the decoder only looks at the address in the current cycle and remembers nothing. It also does not see <code>req</code>. It decodes whatever is on the address lines, and the crossbar combines the result with the request of the master later.</p>
+<p>The package is imported in the module header, between the name and the port list, and not inside the body. The reason is the width of <code>SlaveSel</code>, which is <code>NUM_SLAVES</code> from <code>hipv_soc_pkg</code>. An import inside the body would come too late, because the ports are declared before it. With the import in the header, adding a slave to the package widens <code>SlaveSel</code> automatically.</p>
+<p>Inside, a region is a block of addresses that share their upper bits, so the decoder compares only the upper bits of the address with the same bits of the base:</p>
+<div class="sourceCode" id="cb9"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">localparam</span> <span class="kw">int</span> <span class="kw">unsigned</span> MEM_LSB    = <span class="dv">16</span>;  <span class="co">// memories are 64 KiB: compare Addr[31:16]</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">localparam</span> <span class="kw">int</span> <span class="kw">unsigned</span> PERIPH_LSB = <span class="dv">12</span>;  <span class="co">// peripherals are 4 KiB: compare Addr[31:12]</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">always_comb</span> <span class="kw">begin</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>    SlaveSel = '<span class="dv">0</span>;</span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>    SlaveSel[SLAVE_IMEM]  = (Addr[<span class="dv">31</span>:MEM_LSB]    == IMEM_BASE[<span class="dv">31</span>:MEM_LSB]);</span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>    SlaveSel[SLAVE_DMEM]  = (Addr[<span class="dv">31</span>:MEM_LSB]    == DMEM_BASE[<span class="dv">31</span>:MEM_LSB]);</span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>    SlaveSel[SLAVE_UART]  = (Addr[<span class="dv">31</span>:PERIPH_LSB] == UART_BASE[<span class="dv">31</span>:PERIPH_LSB]);</span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>    SlaveSel[SLAVE_TIMER] = (Addr[<span class="dv">31</span>:PERIPH_LSB] == TIMER_BASE[<span class="dv">31</span>:PERIPH_LSB]);</span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>    SlaveSel[SLAVE_GPIO]  = (Addr[<span class="dv">31</span>:PERIPH_LSB] == GPIO_BASE[<span class="dv">31</span>:PERIPH_LSB]);</span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>  <span class="kw">end</span></span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> DecErr = ~|SlaveSel;</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The architecture is one equality comparator for each region, and one NOR gate. Each line of the <code>always_comb</code> block is a comparator, and its result is one bit of <code>SlaveSel</code>. The index of the bit is the slave index from the package, such as <code>SLAVE_GPIO = 4</code>. <code>DecErr</code> is the NOR of all the selects: it is 1 exactly when no comparator matched.</p>
 <p>The two constants say how many address bits are <em>not</em> compared. A 64 KiB memory has 2^16 byte addresses, so its lowest 16 bits are the <strong>offset</strong> inside the region, and the decoder compares <code>Addr[31:16]</code>. A 4 KiB peripheral has a 12-bit offset, so the decoder compares <code>Addr[31:12]</code>. The name <code>LSB</code> is the index of the lowest bit that is compared. The offset bits are not decoded at all. The slave receives the full address and uses the offset to choose one of its own registers or words.</p>
-<p>Take the address <code>0x2000_2008</code>. Its bits 31:12 are <code>0x20002</code>. For the GPIO, <code>GPIO_BASE[31:12]</code> is also <code>0x20002</code>, so the select of the GPIO is 1. For the UART, <code>UART_BASE[31:12]</code> is <code>0x20000</code>, which does not match, and the same holds for all the other slaves. Because the regions do not overlap, at most one select is 1, which is the <strong>one-hot</strong> property that the rest of the crossbar relies on. If the address matches no region, all selects are 0, and <code>DecErr</code> is 1.</p>
-<p>This is why the regions must be power-of-two sized and aligned to their size. Only then is a region exactly the set of addresses with the same upper bits, and one equality comparator for each region is enough. A range check would need two comparisons, a greater-than and a less-than.</p>
+<p>This works only because the regions are power-of-two sized and aligned to their size. Only then is a region exactly the set of addresses with the same upper bits, and one equality comparator for each region is enough. A range check would need two comparisons, a greater-than and a less-than. Because the regions do not overlap, at most one comparator matches, so at most one select is 1. This is the <strong>one-hot</strong> property that the rest of the crossbar relies on.</p>
 <p>The widths in the decoder and the sizes in the package describe the same fact twice, and if somebody changes one and forgets the other, the decoder would silently select the wrong addresses. The decoder therefore checks them when the design is built:</p>
-<div class="sourceCode" id="cb5"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">if</span> (IMEM_SIZE != <span class="bn">32'd1</span> &lt;&lt; MEM_LSB || DMEM_SIZE != <span class="bn">32'd1</span> &lt;&lt; MEM_LSB) <span class="kw">begin :</span><span class="dt"> </span><span class="kw">gen_check_mem</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">$error</span>(<span class="st">"memory region size does not match MEM_LSB"</span>);</span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">end</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="sourceCode" id="cb10"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">if</span> (IMEM_SIZE != <span class="bn">32'd1</span> &lt;&lt; MEM_LSB || DMEM_SIZE != <span class="bn">32'd1</span> &lt;&lt; MEM_LSB) <span class="kw">begin :</span><span class="dt"> </span><span class="kw">gen_check_mem</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">$error</span>(<span class="st">"memory region size does not match MEM_LSB"</span>);</span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">end</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
 <p>This is a <code>generate if</code>, which we met in the <a href="../chapters/05-sv-design.html">chapter on SystemVerilog design</a>. Its condition is made of constants, so the tool evaluates it during elaboration, and no hardware is created. If the condition is true, the tool stops with the message. A similar check covers the three peripherals and <code>PERIPH_LSB</code>.</p>
-<p>The address map lives in one place, the package <code>hipv_soc_pkg</code>, together with the indices of the masters and slaves. The decoder and the crossbar take the number of slaves from there, so adding a slave to the package resizes them automatically. Adding a slave also needs one more line in the match block of the decoder.</p>
+<p>The address map lives in one place, the package <code>hipv_soc_pkg</code>, together with the indices of the masters and slaves. The decoder and the crossbar take the number of slaves from there, so adding a slave to the package resizes them automatically. Adding a slave also needs one more comparator line in the <code>always_comb</code> block of the decoder.</p>
+<p>Now we follow a few addresses through the decoder. Take the address <code>0x2000_2008</code>. Its bits 31:12 are <code>0x20002</code>. For the GPIO, <code>GPIO_BASE[31:12]</code> is also <code>0x20002</code>, so the select of the GPIO is 1. For the UART, <code>UART_BASE[31:12]</code> is <code>0x20000</code>, which does not match, and the same holds for the timer. The memory comparators look at bits 31:16, which are <code>0x2000</code>, and neither <code>0x0000</code> nor <code>0x1000</code> matches. Only bit 4 of <code>SlaveSel</code> is set. The low 12 bits, <code>0x008</code>, are the offset, and the GPIO uses them to pick one of its registers.</p>
+<p>The table lists more cases. <code>SlaveSel</code> is written with the GPIO on the left and the IMEM on the right, in the order of the slave indices:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th><code>Addr</code></th>
+<th>Compared bits</th>
+<th>Match</th>
+<th><code>SlaveSel</code></th>
+<th><code>DecErr</code></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>0x0000_0040</code></td>
+<td><code>Addr[31:16] = 0x0000</code></td>
+<td>IMEM</td>
+<td><code>5'b00001</code></td>
+<td>0</td>
+</tr>
+<tr class="even">
+<td><code>0x1000_0010</code></td>
+<td><code>Addr[31:16] = 0x1000</code></td>
+<td>DMEM</td>
+<td><code>5'b00010</code></td>
+<td>0</td>
+</tr>
+<tr class="odd">
+<td><code>0x2000_0004</code></td>
+<td><code>Addr[31:12] = 0x20000</code></td>
+<td>UART</td>
+<td><code>5'b00100</code></td>
+<td>0</td>
+</tr>
+<tr class="even">
+<td><code>0x2000_2008</code></td>
+<td><code>Addr[31:12] = 0x20002</code></td>
+<td>GPIO</td>
+<td><code>5'b10000</code></td>
+<td>0</td>
+</tr>
+<tr class="odd">
+<td><code>0x0001_0000</code></td>
+<td><code>Addr[31:16] = 0x0001</code></td>
+<td>none</td>
+<td><code>5'b00000</code></td>
+<td>1</td>
+</tr>
+<tr class="even">
+<td><code>0x3000_0000</code></td>
+<td><code>Addr[31:16] = 0x3000</code></td>
+<td>none</td>
+<td><code>5'b00000</code></td>
+<td>1</td>
+</tr>
+</tbody>
+</table>
+<p>The first row is a typical instruction fetch, and the second one a load from the data window. The fifth row is the first address after the IMEM window. Its bits 31:16 are <code>0x0001</code>, not <code>0x0000</code>, so it is outside the 64 KiB region, even though it is only one byte past the end. The last row is an address far from every region. In both cases all selects are 0, and <code>DecErr</code> tells the crossbar to answer the access itself, as we describe in the section on unmapped addresses.</p>
+<p>The last piece is how the decoders get into the crossbar. There is one <code>obi_decoder</code> for each master.</p>
+<p>First, the crossbar needs signals to receive the outputs of the decoders. It declares them at the top of its body:</p>
+<div class="sourceCode" id="cb11"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">logic</span> [NUM_SLAVES<span class="dv">-1</span>:<span class="dv">0</span>]   SlaveSel[NUM_MASTERS];   <span class="co">// one-hot, per master</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">logic</span> [NUM_MASTERS<span class="dv">-1</span>:<span class="dv">0</span>]  DecErr;</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p><code>SlaveSel</code> is an array with one element for each master, and each element is a <code>NUM_SLAVES</code>-bit vector, the one-hot output of that master’s decoder. In the SoC it has two elements of five bits. <code>SlaveSel[m]</code> is the whole select of master <code>m</code>, and <code>SlaveSel[m][s]</code> is the single bit that says whether master <code>m</code> wants slave <code>s</code>. <code>DecErr</code> needs only one bit for each master, so it is an ordinary vector, and bit <code>m</code> belongs to master <code>m</code>. These are internal signals, not ports, so the coding standard allows the array here.</p>
+<p>The most direct way to build the decoders is to write one instance for each master by hand:</p>
+<div class="sourceCode" id="cb12"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>  obi_decoder dec0<span class="dt">(.Addr</span>(MAddr[<span class="dv">0</span>*<span class="dv">32</span> +: <span class="dv">32</span>]),<span class="dt"> .SlaveSel</span>(SlaveSel[<span class="dv">0</span>]),</span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>                   .DecErr(DecErr[<span class="dv">0</span>]));   <span class="co">// master D</span></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>  obi_decoder dec1<span class="dt">(.Addr</span>(MAddr[<span class="dv">1</span>*<span class="dv">32</span> +: <span class="dv">32</span>]),<span class="dt"> .SlaveSel</span>(SlaveSel[<span class="dv">1</span>]),</span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>                   .DecErr(DecErr[<span class="dv">1</span>]));   <span class="co">// master I</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>Each instance does the same thing for its own master. It cuts the slice of the master out of the flattened address vector, with the part select from <a href="#fig-xbar-flatten" class="quarto-xref">Figure&nbsp;<span>15.2</span></a>, and drives its own element of <code>SlaveSel</code> and its own bit of <code>DecErr</code>. This is where the flattened ports turn back into arrays, which the crossbar uses freely inside.</p>
+<p>The two lines differ only in the index, and this is the weakness of the hand-written version. It fixes the number of masters in the code. A third master would need a third line, and if somebody changes <code>NUM_MASTERS</code> in the package and forgets the decoders, the third master has no decoder at all. The crossbar therefore replaces the hand-written lines with a <code>generate for</code> loop, the construct that we met in the <a href="../chapters/05-sv-design.html">chapter on SystemVerilog design</a>:</p>
+<div class="sourceCode" id="cb13"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">genvar</span> m, <span class="kw">s</span>;</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">generate</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">for</span> (m = <span class="dv">0</span>; m &lt; NUM_MASTERS; m++) <span class="kw">begin :</span><span class="dt"> </span><span class="kw">gen_decode</span></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>      obi_decoder dec<span class="dt">(.Addr</span>(MAddr[m*<span class="dv">32</span> +: <span class="dv">32</span>]),<span class="dt"> .SlaveSel</span>(SlaveSel[m]),</span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>                      .DecErr(DecErr[m]));</span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">end</span></span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>  <span class="kw">endgenerate</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The body of the loop is one instance, with the index replaced by the loop variable <code>m</code>. The loop runs at elaboration, not in time, and the tool copies the body once for every value of <code>m</code>. With <code>NUM_MASTERS = 2</code>, the result is exactly the same hardware as the two hand-written instances. The bound of the loop is the parameter <code>NUM_MASTERS</code>, whose default comes from <code>hipv_soc_pkg</code>, so the number of decoders now always follows the number of masters.</p>
+<p>The copies get their names from the label: <code>gen_decode[0].dec</code> and <code>gen_decode[1].dec</code> take the place of <code>dec0</code> and <code>dec1</code>, and these are the names that we find in the waveform viewer. The same <code>genvar</code> line also declares <code>s</code>, the loop variable of the second generate loop, which builds the arbiter of every slave.</p>
+<p><a href="#fig-xbar-gen-decode" class="quarto-xref">Figure&nbsp;<span>15.5</span></a> shows the result of the elaboration for the example of the previous table. The data master stores to <code>0x2000_2008</code>, so its copy sets the GPIO bit of <code>SlaveSel[0]</code>. The instruction master fetches from <code>0x0000_0040</code>, so its copy sets the IMEM bit of <code>SlaveSel[1]</code>. Both addresses are mapped, and both bits of <code>DecErr</code> are 0.</p>
+<div id="fig-xbar-gen-decode" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-xbar-gen-decode-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/xbar-gen-decode.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-xbar-gen-decode-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;15.5: The decoders of <code>obi_xbar</code> after elaboration. The <code>generate for</code> loop with the label <code>gen_decode</code> creates one <code>obi_decoder</code> for each master. Each copy takes the slice of master <code>m</code> from the flattened <code>MAddr</code> and drives element <code>m</code> of <code>SlaveSel</code> and bit <code>m</code> of <code>DecErr</code>. Here the data master stores to the GPIO and the instruction master fetches from the IMEM.
+</figcaption>
+</figure>
+</div>
 </section>
-<section id="sec-xbar-arrays" class="level3" data-number="15.5.4">
-<h3 data-number="15.5.4" class="anchored" data-anchor-id="sec-xbar-arrays"><span class="header-section-number">15.5.4</span> Selects, requests, and grants</h3>
+<section id="arbitration" class="level3" data-number="15.5.4">
+<h3 data-number="15.5.4" class="anchored" data-anchor-id="arbitration"><span class="header-section-number">15.5.4</span> Arbitration</h3>
+<p>The decoder chooses which slave a master accesses. The arbiter works the other way around: it chooses which master accesses a slave. The decoders work independently, one for each master, so both masters may select the same slave in the same cycle, and then somebody has to choose.</p>
+<p>Arbitration is a general problem. It appears wherever several requesters share one resource: masters on a bus, processor cores on a shared cache, or packets that leave a network router through the same output port. <a href="#fig-arb-concept" class="quarto-xref">Figure&nbsp;<span>15.6</span></a> shows the common structure. Every requester raises a request line. The arbiter looks at all the requests in the same cycle and raises at most one grant line, so the grant vector is one-hot, or zero when nobody asks. The winner uses the resource, and the requesters that lost keep their requests up and try again in the next cycle.</p>
+<div id="fig-arb-concept" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-arb-concept-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/arb-concept.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-arb-concept-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;15.6: Arbitration in general. Several requesters share one resource. Each raises a request, and the arbiter raises at most one grant in a cycle. Only the request of the winner reaches the resource. Here masters 1 and 2 request, and master 1 is granted.
+</figcaption>
+</figure>
+</div>
+<p>The arbiters differ in their <strong>policy</strong>, the rule that picks the winner. A good policy is <em>fair</em>, so that no requester waits forever. It gives a <em>short and predictable wait</em> to the requesters that need one. And it is <em>cheap</em> enough to decide within one clock cycle. These goals pull against each other, and <a href="#fig-arb-schemes" class="quarto-xref">Figure&nbsp;<span>15.7</span></a> compares four common schemes on the same requests: masters 1 and 2 request, and master 0 is idle.</p>
+<ul>
+<li><strong>Fixed priority.</strong> The masters have a fixed order, and the requesting master with the highest priority wins. In HIPV this is the lowest index, so master 1 wins. It needs no state and is the cheapest scheme, but a master with high priority that requests all the time <em>starves</em> the others.</li>
+<li><strong>Round robin.</strong> The priority rotates. A pointer <code>Ptr</code> marks the master that comes first in this round, the search starts there and wraps around, and after a grant the pointer moves past the winner. With the pointer at master 2, master 2 wins, and the pointer wraps around to master 0. Every requester waits at most for the turns of the others, so nobody starves. The price is a register for the pointer.</li>
+<li><strong>Weighted round robin.</strong> Like round robin, but a master can own several turns in one round. Master 0 owns two of the four turns, so it gets half of the bandwidth when it needs it. While it is idle, its turns are skipped, and master 1 wins. This suits a requester that needs more bandwidth than the others, such as a DMA engine or a display controller. The price is a counter for the turns.</li>
+<li><strong>Time division (TDMA).</strong> Time is cut into slots, and every slot has a fixed owner, whether the owner requests or not. The current slot belongs to master 0, which is idle, so the slot is wasted while masters 1 and 2 wait. In exchange, every master knows exactly when its slot comes, which makes the wait predictable. Real-time systems use it for this reason.</li>
+</ul>
+<div id="fig-arb-schemes" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-arb-schemes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/arb-schemes.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-arb-schemes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;15.7: Four arbitration schemes on the same requests: masters 1 and 2 request, master 0 is idle (dashed), and the winner is red. Fixed priority grants master 1. Round robin starts its search at the pointer and grants master 2. Weighted round robin gives master 0 two turns per round, but skips them while master 0 is idle, and grants master 1. Time division gives the current slot to master 0 no matter what, so the slot is wasted.
+</figcaption>
+</figure>
+</div>
+<div class="callout callout-style-default callout-note callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+Arbitration at a road intersection
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>An intersection is an arbiter that everybody has used. The crossing in the middle is the <strong>shared resource</strong>, and only one direction may use it at a time, or the cars collide. The cars that arrive from each road are the <strong>requesters</strong>: a car waiting at the line is a raised request. The traffic rules are the <strong>policy</strong>, and the car that drives into the crossing holds the <strong>grant</strong>. The cars that wait keep their requests up and try again, just like the masters of the crossbar.</p>
+<p>The four schemes from <a href="#fig-arb-schemes" class="quarto-xref">Figure&nbsp;<span>15.7</span></a> are four kinds of intersection:</p>
+<ul>
+<li><strong>Fixed priority</strong> is a main road with a <em>yield</em> sign on the side road. A car on the main road always goes first. At rush hour the main road is never empty, and the side road waits forever. This is starvation.</li>
+<li><strong>Round robin</strong> is a four-way stop. The drivers take turns, one from each road, so nobody waits for more than one car from every other road.</li>
+<li><strong>Weighted round robin</strong> is a four-way stop where the busy main road may send two cars for every car from the side road. If the main road is empty, the side road does not wait for it.</li>
+<li><strong>Time division</strong> is a traffic light on a fixed timer. Each road gets green for a fixed time, so a driver knows the longest possible wait. But the light also turns green for an empty road, and the cars on the other roads wait at red while nobody uses the crossing.</li>
+</ul>
+<p>The analogy has one limit. A driver decides in seconds, while the arbiter of the crossbar must decide within one clock cycle. This is why hardware prefers the simple policies, and why HIPV uses the simplest one.</p>
+</div>
+</div>
+<p>Other schemes exist as well, such as first come, first served, or least recently used. Each of them replaces only the logic that picks the winner. The rest of the crossbar, the request vectors and the grants, stays the same.</p>
+<section id="the-interface-of-the-arbiter" class="level4" data-number="15.5.4.1">
+<h4 data-number="15.5.4.1" class="anchored" data-anchor-id="the-interface-of-the-arbiter"><span class="header-section-number">15.5.4.1</span> The interface of the arbiter</h4>
+<p>HIPV uses the simplest of these schemes, fixed priority, in a module called <code>obi_arbiter</code>. Before we look inside it, we look at what it connects to. The interface follows directly from <a href="#fig-arb-concept" class="quarto-xref">Figure&nbsp;<span>15.6</span></a>: a request vector goes in, and a grant vector comes out.</p>
+<div class="sourceCode" id="cb14"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="kw">module</span> obi_arbiter #(<span class="kw">parameter</span> NUM_MASTERS = <span class="dv">2</span>) (</span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [NUM_MASTERS<span class="dv">-1</span>:<span class="dv">0</span>] Req,</span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span> [NUM_MASTERS<span class="dv">-1</span>:<span class="dv">0</span>] Grant);</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Port</th>
+<th>Direction</th>
+<th>Width</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>NUM_MASTERS</code></td>
+<td>parameter</td>
+<td></td>
+<td>number of requesters, 2 in the SoC</td>
+</tr>
+<tr class="even">
+<td><code>Req</code></td>
+<td>input</td>
+<td><code>NUM_MASTERS</code></td>
+<td>bit <code>i</code> is set when master <code>i</code> asks for this slave</td>
+</tr>
+<tr class="odd">
+<td><code>Grant</code></td>
+<td>output</td>
+<td><code>NUM_MASTERS</code></td>
+<td>one-hot, bit <code>i</code> is set when master <code>i</code> wins, all zeros when <code>Req</code> is zero</td>
+</tr>
+</tbody>
+</table>
+<p>The interface has no clock and no reset. Fixed priority needs no state, so the arbiter is a purely combinational block, and the grant follows the requests in the same cycle. A stateful policy such as round robin would add a clock, a reset, and an input that tells the arbiter when a grant was really taken, so that it knows when to move its pointer. <code>Req</code> and <code>Grant</code> would stay the same.</p>
+</section>
+<section id="the-architecture-of-the-arbiter" class="level4" data-number="15.5.4.2">
+<h4 data-number="15.5.4.2" class="anchored" data-anchor-id="the-architecture-of-the-arbiter"><span class="header-section-number">15.5.4.2</span> The architecture of the arbiter</h4>
+<p>Inside, the arbiter is a single <code>always_comb</code> block. It implements <strong>fixed priority</strong>: the requesting master with the lowest index always wins.</p>
+<div class="sourceCode" id="cb15"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a>  <span class="co">// scan from the highest index down so the lowest set bit wins last</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">always_comb</span> <span class="kw">begin</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>    Grant = '<span class="dv">0</span>;</span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">for</span> (<span class="kw">int</span> i = NUM_MASTERS - <span class="dv">1</span>; i &gt;= <span class="dv">0</span>; i--)</span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a>      <span class="kw">if</span> (Req[i]) <span class="kw">begin</span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a>        Grant    = '<span class="dv">0</span>;</span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a>        Grant[i] = <span class="bn">1'b1</span>;</span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a>      <span class="kw">end</span></span>
+<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a>  <span class="kw">end</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The block starts with the default <code>Grant = '0</code>, so an empty request vector gives an empty grant. Then the loop visits the masters from the highest index down to 0. Every time it finds a set bit <code>Req[i]</code>, it first clears <code>Grant</code>, and then sets only bit <code>i</code>. The clearing matters, because an earlier iteration, for a higher index, may already have set another bit. The loop goes downwards on purpose. The visit of the lowest index comes last, so its assignment overwrites all the earlier ones, and the lowest set bit wins.</p>
+<p>Three requests show the behavior, with three masters:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th><code>Req</code></th>
+<th>Visits</th>
+<th>Result <code>Grant</code></th>
+<th>Winner</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>3'b000</code></td>
+<td>no bit is set</td>
+<td><code>3'b000</code></td>
+<td>nobody</td>
+</tr>
+<tr class="even">
+<td><code>3'b110</code></td>
+<td><code>i = 2</code> sets <code>Grant = 100</code>, <code>i = 1</code> sets <code>Grant = 010</code>, <code>i = 0</code> does nothing</td>
+<td><code>3'b010</code></td>
+<td>master 1</td>
+</tr>
+<tr class="odd">
+<td><code>3'b111</code></td>
+<td><code>i = 2</code>, <code>i = 1</code> and <code>i = 0</code> all assign, the last one stays</td>
+<td><code>3'b001</code></td>
+<td>master 0</td>
+</tr>
+</tbody>
+</table>
+<p>In the SoC, with two masters, <code>2'b11</code> gives <code>2'b01</code>: the data master, which has index 0, wins over the instruction master. Because <code>MASTER_D</code> is index 0, the order of the indices in the package is the priority.</p>
+<p>The loop does not run in time. The block describes combinational logic, and the synthesis tool unrolls the loop, since <code>NUM_MASTERS</code> is a constant. The result is a chain of multiplexers, in which a request of a lower index overrides the choice of all the higher ones. This is a <strong>priority encoder</strong>, written as a loop so that it works for any number of masters. <a href="#fig-arbiter" class="quarto-xref">Figure&nbsp;<span>15.8</span></a> draws the result for three masters. <code>Grant[0]</code> is <code>Req[0]</code> itself, because master 0 always wins when it asks. Every other grant is an AND gate: master <code>i</code> wins when it requests and none of the masters below it requests, so the requests of the lower indices enter the gate inverted.</p>
+<div id="fig-arbiter" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-arbiter-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/arbiter.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-arbiter-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;15.8: The fixed-priority arbiter of HIPV, drawn for three masters as the priority encoder that it synthesizes to. Master <code>i</code> is granted when it requests and no master with a lower index requests. The arbiter has no clock and no state. Here <code>Req = 3'b110</code> gives <code>Grant = 3'b010</code>.
+</figcaption>
+</figure>
+</div>
+<p>The price of fixed priority is <strong>starvation</strong>. If the master with the lowest index requests all the time, the others never get the slave. In <a href="#fig-arb-policies" class="quarto-xref">Figure&nbsp;<span>15.9</span></a> master 0 and master 1 both request from cycle 2 on, and master 2 requests in cycles 6 to 9. Under fixed priority, master 0 is granted in every cycle, and masters 1 and 2 never get the slave. In this SoC it is not a practical problem, because the LSU issues at most one transaction per instruction, so the fetch always finds gaps.</p>
+<div id="fig-arb-policies" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-arb-policies-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/waves/arb_policies.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-arb-policies-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;15.9: The same requests under fixed priority, which HIPV uses, and under round robin, for an arbiter with three masters whose slave accepts one request per cycle. Fixed priority grants master 0 forever. Round robin shares the slave, and gives master 2 a turn as soon as it asks.
+</figcaption>
+</figure>
+</div>
+<p>Round robin, from <a href="#fig-arb-schemes" class="quarto-xref">Figure&nbsp;<span>15.7</span></a>, is the usual cure, and the lower rows of <a href="#fig-arb-policies" class="quarto-xref">Figure&nbsp;<span>15.9</span></a> show what it changes over many cycles. It is not part of the SoC, but it shows what fixed priority gives up. The round robin arbiter keeps a pointer <code>Ptr</code> to the master that has priority in this round. It first masks out the masters below the pointer and finds the lowest set bit of what is left. If no master at or above the pointer is requesting, it wraps around and takes the lowest set bit of the whole request vector. When a grant is really taken, the pointer moves past the master that was served. In the figure the grants alternate between masters 0 and 1, master 2 is served as soon as it asks in cycle 6, and when it stops requesting, the arbiter goes back to masters 0 and 1. The price is a register for the pointer and an update signal for each slave. The figure shows the arbiter alone, with a slave that accepts one request per cycle. In the SoC, the busy flag of the slave, which we meet in the next section, also spaces the grants out in time, but the order of the grants is the same.</p>
+</section>
+</section>
+<section id="arbiters-and-request-multiplexing" class="level3" data-number="15.5.5">
+<h3 data-number="15.5.5" class="anchored" data-anchor-id="arbiters-and-request-multiplexing"><span class="header-section-number">15.5.5</span> Arbiters and request multiplexing</h3>
+<div id="fig-xbar-gen-slave" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-xbar-gen-slave-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/xbar-gen-slave.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-xbar-gen-slave-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;15.10: One copy of the per-slave generate loop, <code>gen_slave[s]</code>, for the DMEM. The request vector feeds the arbiter <code>gen_slave[s].arb</code>. The grant selects the address phase of the winner in the request multiplexer. The request of the slave is the OR of its request vector, blocked while <code>SlaveBusy[s]</code> is set. Here both masters want the DMEM, and the arbiter grants the data master.
+</figcaption>
+</figure>
+</div>
+<p>So far we have looked at one arbiter in isolation. The crossbar needs one for each slave, and with it the request vector, the request of the slave, the busy flag, and the multiplexer of the address phase. First, it declares the arrays for the requests and the grants:</p>
+<div class="sourceCode" id="cb16"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">logic</span> [NUM_MASTERS<span class="dv">-1</span>:<span class="dv">0</span>]  SlaveReqM[NUM_SLAVES];   <span class="co">// requests per slave</span></span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">logic</span> [NUM_MASTERS<span class="dv">-1</span>:<span class="dv">0</span>]  GrantM[NUM_SLAVES];      <span class="co">// one-hot grant per slave</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>Both are arrays with one element for each slave, and each element has one bit for each master. They are the mirror image of <code>SlaveSel</code>, which has one element for each master and one bit for each slave.</p>
+<p>Then a second <code>generate for</code> loop, this time over the slaves, builds everything that belongs to one slave. It uses the <code>genvar s</code> that was declared together with <code>m</code>. The first half of the body places the arbiter:</p>
+<div class="sourceCode" id="cb17"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">generate</span></span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">for</span> (<span class="kw">s</span> = <span class="dv">0</span>; <span class="kw">s</span> &lt; NUM_SLAVES; <span class="kw">s</span>++) <span class="kw">begin :</span><span class="dt"> </span><span class="kw">gen_slave</span></span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a>      <span class="co">// which masters are asking for this slave</span></span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a>      <span class="kw">always_comb</span> <span class="kw">begin</span></span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a>        SlaveReqM[<span class="kw">s</span>] = '<span class="dv">0</span>;</span>
+<span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a>        <span class="kw">for</span> (<span class="kw">int</span> i = <span class="dv">0</span>; i &lt; NUM_MASTERS; i++)</span>
+<span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a>          SlaveReqM[<span class="kw">s</span>][i] = MReq[i] &amp; SlaveSel[i][<span class="kw">s</span>] &amp; ~DecErr[i];</span>
+<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a>      <span class="kw">end</span></span>
+<span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a>      obi_arbiter #<span class="dt">(.NUM_MASTERS</span>(NUM_MASTERS))</span>
+<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a>        arb<span class="dt">(.Req</span>(SlaveReqM[<span class="kw">s</span>]),<span class="dt"> .Grant</span>(GrantM[<span class="kw">s</span>]));</span>
+<span id="cb17-12"><a href="#cb17-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-13"><a href="#cb17-13" aria-hidden="true" tabindex="-1"></a>      <span class="co">// a busy slave owes a response and must not be given a new access</span></span>
+<span id="cb17-14"><a href="#cb17-14" aria-hidden="true" tabindex="-1"></a>      <span class="kw">assign</span> SReq[<span class="kw">s</span>] = |SlaveReqM[<span class="kw">s</span>] &amp; ~SlaveBusy[<span class="kw">s</span>];</span>
+<span id="cb17-15"><a href="#cb17-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb17-16"><a href="#cb17-16" aria-hidden="true" tabindex="-1"></a>      <span class="kw">always_ff</span> @(<span class="kw">posedge</span> clk)</span>
+<span id="cb17-17"><a href="#cb17-17" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> (reset) SlaveBusy[<span class="kw">s</span>] &lt;= <span class="bn">1'b0</span>;</span>
+<span id="cb17-18"><a href="#cb17-18" aria-hidden="true" tabindex="-1"></a>        <span class="kw">else</span> <span class="kw">if</span> (SReq[<span class="kw">s</span>] &amp; SGnt[<span class="kw">s</span>]) SlaveBusy[<span class="kw">s</span>] &lt;= <span class="bn">1'b1</span>;</span>
+<span id="cb17-19"><a href="#cb17-19" aria-hidden="true" tabindex="-1"></a>        <span class="kw">else</span> <span class="kw">if</span> (SRvalid[<span class="kw">s</span>]) SlaveBusy[<span class="kw">s</span>] &lt;= <span class="bn">1'b0</span>;</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The body contains two loops of different kinds. The outer loop, with the <code>genvar s</code>, is a generate loop: it copies hardware, once for every slave. The inner loop, with <code>int i</code>, sits inside an <code>always_comb</code> block and is an ordinary procedural loop: it describes the bits of one vector, one for every master. The tool unrolls both, because both bounds are constants, but only the outer one creates new instances.</p>
+<p>The request of the slave, <code>SReq[s]</code>, is the OR of its request vector, with one more condition. <code>SlaveBusy[s]</code> is a register that the crossbar sets when the slave accepts a request, with <code>SReq</code> and <code>SGnt</code> both 1, and clears when the slave answers with <code>SRvalid</code>. While it is set, the crossbar does not present a second request to the slave. The slaves of this SoC handle one access at a time, and this is why two masters that access the same slave are serialized.</p>
+<p>With five slaves, the loop creates five arbiters, <code>gen_slave[0].arb</code> to <code>gen_slave[4].arb</code>, and five busy flags. Each arbiter sees only the requests for its own slave, and it decides independently of the others. This is what makes the crossbar a crossbar. When the masters access different slaves, every arbiter has at most one request and grants it at once, and the transfers run in parallel. Only the arbiter of a slave that both masters want has a real decision to make.</p>
+<p>The second half of the body is the <strong>request multiplexer</strong>. It passes the address phase of the winner to the port of the slave:</p>
+<div class="sourceCode" id="cb18"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a>      <span class="co">// drive the winning master's address phase onto the slave port</span></span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>      <span class="kw">always_comb</span> <span class="kw">begin</span></span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a>        SAddr[<span class="kw">s</span>*<span class="dv">32</span> +: <span class="dv">32</span>]  = '<span class="dv">0</span>;</span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a>        SWe[<span class="kw">s</span>]             = <span class="bn">1'b0</span>;</span>
+<span id="cb18-5"><a href="#cb18-5" aria-hidden="true" tabindex="-1"></a>        SBe[<span class="kw">s</span>*<span class="dv">4</span> +: <span class="dv">4</span>]      = '<span class="dv">0</span>;</span>
+<span id="cb18-6"><a href="#cb18-6" aria-hidden="true" tabindex="-1"></a>        SWdata[<span class="kw">s</span>*<span class="dv">32</span> +: <span class="dv">32</span>] = '<span class="dv">0</span>;</span>
+<span id="cb18-7"><a href="#cb18-7" aria-hidden="true" tabindex="-1"></a>        <span class="kw">for</span> (<span class="kw">int</span> i = <span class="dv">0</span>; i &lt; NUM_MASTERS; i++)</span>
+<span id="cb18-8"><a href="#cb18-8" aria-hidden="true" tabindex="-1"></a>          <span class="kw">if</span> (GrantM[<span class="kw">s</span>][i]) <span class="kw">begin</span></span>
+<span id="cb18-9"><a href="#cb18-9" aria-hidden="true" tabindex="-1"></a>            SAddr[<span class="kw">s</span>*<span class="dv">32</span> +: <span class="dv">32</span>]  = MAddr[i*<span class="dv">32</span> +: <span class="dv">32</span>];</span>
+<span id="cb18-10"><a href="#cb18-10" aria-hidden="true" tabindex="-1"></a>            SWe[<span class="kw">s</span>]             = MWe[i];</span>
+<span id="cb18-11"><a href="#cb18-11" aria-hidden="true" tabindex="-1"></a>            SBe[<span class="kw">s</span>*<span class="dv">4</span> +: <span class="dv">4</span>]      = MBe[i*<span class="dv">4</span> +: <span class="dv">4</span>];</span>
+<span id="cb18-12"><a href="#cb18-12" aria-hidden="true" tabindex="-1"></a>            SWdata[<span class="kw">s</span>*<span class="dv">32</span> +: <span class="dv">32</span>] = MWdata[i*<span class="dv">32</span> +: <span class="dv">32</span>];</span>
+<span id="cb18-13"><a href="#cb18-13" aria-hidden="true" tabindex="-1"></a>          <span class="kw">end</span></span>
+<span id="cb18-14"><a href="#cb18-14" aria-hidden="true" tabindex="-1"></a>      <span class="kw">end</span></span>
+<span id="cb18-15"><a href="#cb18-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">end</span></span>
+<span id="cb18-16"><a href="#cb18-16" aria-hidden="true" tabindex="-1"></a>  <span class="kw">endgenerate</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The block first assigns zeros to the slice of slave <code>s</code> in every output vector. Then the loop looks at the grant, and the master <code>i</code> whose grant bit is set copies its <code>addr</code>, <code>we</code>, <code>be</code> and <code>wdata</code> to the slave. Because the grant is one-hot, at most one <code>if</code> is true, and the loop describes a multiplexer whose select is the grant. The default zeros have two purposes. They make sure that every output gets a value on every path, so the tool infers no latch. And when nobody is granted, the slave port shows zeros instead of an old address. The part selects work in both directions: <code>[i*32 +: 32]</code> picks master <code>i</code> out of the flattened master vectors, and <code>[s*32 +: 32]</code> picks the slot of slave <code>s</code> in the flattened slave vectors.</p>
+<p><a href="#fig-xbar-gen-slave" class="quarto-xref">Figure&nbsp;<span>15.10</span></a> shows one copy of the loop body for the DMEM, in the cycle in which both masters want it. The request vector is <code>2'b11</code>, the arbiter grants the data master with <code>GrantM[SLAVE_DMEM] = 2'b01</code>, and the multiplexer passes the address phase of the data master to the DMEM port. The request of the DMEM goes out, because the slave is not busy.</p>
+<p>The last step of the address phase is the grant back to the master. The master must see <code>gnt</code> in the cycle in which its request was accepted, and this is not the same as the decision of the arbiter. The request must also really go out, and the slave must accept it:</p>
+<div class="sourceCode" id="cb19"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">always_comb</span> <span class="kw">begin</span></span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>    NormalGnt = '<span class="dv">0</span>;</span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">for</span> (<span class="kw">int</span> i = <span class="dv">0</span>; i &lt; NUM_MASTERS; i++)</span>
+<span id="cb19-4"><a href="#cb19-4" aria-hidden="true" tabindex="-1"></a>      <span class="kw">for</span> (<span class="kw">int</span> j = <span class="dv">0</span>; j &lt; NUM_SLAVES; j++)</span>
+<span id="cb19-5"><a href="#cb19-5" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> (GrantM[j][i] &amp; SReq[j] &amp; SGnt[j]) NormalGnt[i] = <span class="bn">1'b1</span>;</span>
+<span id="cb19-6"><a href="#cb19-6" aria-hidden="true" tabindex="-1"></a>  <span class="kw">end</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>Master <code>i</code> gets a grant when some slave <code>j</code> has chosen it, the request of that slave went out, and the slave answered with <code>SGnt</code>. A master selects at most one slave, so at most one <code>j</code> can match. The final grant of the master adds the grant of the error responder for unmapped addresses, <code>MGnt = NormalGnt | ErrGnt</code>, which we describe at the end of this chapter.</p>
+</section>
+<section id="sec-xbar-arrays" class="level3" data-number="15.5.6">
+<h3 data-number="15.5.6" class="anchored" data-anchor-id="sec-xbar-arrays"><span class="header-section-number">15.5.6</span> Selects, requests, and grants</h3>
 <div id="fig-xbar-arrays" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
 <div aria-describedby="fig-xbar-arrays-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <img src="../images/blocks/xbar-arrays.svg" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-xbar-arrays-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;15.4: <code>SlaveSel</code> and <code>SlaveReqM</code> hold the same bits, seen from two sides. <code>SlaveSel[m]</code> has a row for each master, with one bit per slave. <code>SlaveReqM[s]</code> has a row for each slave, with one bit per master. Here the data master stores to the GPIO and the instruction master fetches from the IMEM.
+Figure&nbsp;15.11: <code>SlaveSel</code> and <code>SlaveReqM</code> hold the same bits, seen from two sides. <code>SlaveSel[m]</code> has a row for each master, with one bit per slave. <code>SlaveReqM[s]</code> has a row for each slave, with one bit per master. Here the data master stores to the GPIO and the instruction master fetches from the IMEM.
 </figcaption>
 </figure>
 </div>
-<p>Three arrays carry the address phase through the crossbar. They are declared as follows:</p>
-<div class="sourceCode" id="cb6"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">logic</span> [NUM_SLAVES<span class="dv">-1</span>:<span class="dv">0</span>]  SlaveSel[NUM_MASTERS];   <span class="co">// one-hot, per master</span></span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">logic</span> [NUM_MASTERS<span class="dv">-1</span>:<span class="dv">0</span>] SlaveReqM[NUM_SLAVES];   <span class="co">// requests per slave</span></span>
-<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">logic</span> [NUM_MASTERS<span class="dv">-1</span>:<span class="dv">0</span>] GrantM[NUM_SLAVES];      <span class="co">// one-hot grant per slave</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
-<p>Each declaration is an <strong>array of vectors</strong>. The part before the name is the vector, and the part after the name is the array. So <code>SlaveSel[NUM_MASTERS]</code> is an array with one element for each master, and each element is a vector of <code>NUM_SLAVES</code> bits. <code>SlaveSel[m]</code> is the whole vector of master <code>m</code>, and <code>SlaveSel[m][s]</code> is one bit of it. The indices are the constants of <code>hipv_soc_pkg</code>, such as <code>MASTER_D = 0</code> and <code>SLAVE_GPIO = 4</code>. When we write a vector as a number, the bit 0 is on the right.</p>
-<p><strong><code>SlaveSel[m]</code> says where master <code>m</code> wants to go.</strong> It is the output of the decoder of that master, one-hot, with one bit for each slave. If the address of master <code>m</code> is in the region of the GPIO, then only bit <code>SLAVE_GPIO</code> is set. If the address belongs to no region, no bit is set.</p>
-<p><strong><code>SlaveReqM[s]</code> says who asks slave <code>s</code>.</strong> It is the same information seen from the other side, one bit for each master. Bit <code>m</code> is set when master <code>m</code> is really requesting, selects this slave, and has a mapped address:</p>
-<div class="sourceCode" id="cb7"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>  SlaveReqM[<span class="kw">s</span>][m] = MReq[m] &amp; SlaveSel[m][<span class="kw">s</span>] &amp; ~DecErr[m];</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
-<p>The array turns the per-master view into a per-slave view. The decoder works per master, because an address belongs to one master. The arbiter works per slave, because it chooses between the masters that want that slave. The transposition connects the two. The terms <code>MReq</code> and <code>~DecErr</code> remove masters that are idle, because the address of an idle master may hold any old value, and masters with an unmapped address, which the error responder serves.</p>
-<p><strong><code>GrantM[s]</code> says who wins slave <code>s</code>.</strong> It is the one-hot output of the arbiter of slave <code>s</code>, which takes <code>SlaveReqM[s]</code> as its request vector. Its bit <code>m</code> selects master <code>m</code> in the request multiplexer of slave <code>s</code>, and so the address, <code>we</code>, <code>be</code> and <code>wdata</code> of the winner reach the slave. If nobody asks the slave, <code>GrantM[s]</code> is all zeros. A grant is a decision of the arbiter and not yet a transaction. The request really goes out only when the slave is not busy: <code>SReq[s] = |SlaveReqM[s] &amp; ~SlaveBusy[s]</code>.</p>
+<p>We have now met the three arrays that carry the address phase through the crossbar, one at a time. This section puts them side by side and follows them through three examples.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Signal</th>
+<th>One per</th>
+<th>Bits</th>
+<th>Meaning</th>
+<th>Produced by</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>SlaveSel[m]</code></td>
+<td>master</td>
+<td>one per slave</td>
+<td><strong>where</strong> master <code>m</code> wants to go</td>
+<td>decoder of master <code>m</code></td>
+</tr>
+<tr class="even">
+<td><code>SlaveReqM[s]</code></td>
+<td>slave</td>
+<td>one per master</td>
+<td><strong>who</strong> asks slave <code>s</code></td>
+<td>request vector of slave <code>s</code></td>
+</tr>
+<tr class="odd">
+<td><code>GrantM[s]</code></td>
+<td>slave</td>
+<td>one per master</td>
+<td><strong>who wins</strong> slave <code>s</code></td>
+<td>arbiter of slave <code>s</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>SlaveSel</code> and <code>SlaveReqM</code> hold the same bits, seen from two sides (<a href="#fig-xbar-arrays" class="quarto-xref">Figure&nbsp;<span>15.11</span></a>). The decoder works per master, because an address belongs to one master. The arbiter works per slave, because it chooses between the masters that want that slave. The request vector transposes one view into the other. On the way, the terms <code>MReq</code> and <code>~DecErr</code> remove the masters that are idle, because the address of an idle master may hold any old value, and the masters with an unmapped address, which the error responder serves. A grant, finally, is a decision of the arbiter and not yet a transaction. The request really goes out only when the slave is not busy.</p>
 <p>Three examples show the values. We write each vector with master 0 and slave 0 on the right.</p>
 <p><strong>Example 1: no contention.</strong> The data master stores to <code>0x2000_2000</code>, and the instruction master fetches from <code>0x0000_0040</code>. Both are valid requests.</p>
 <table class="caption-top table">
@@ -799,18 +1231,18 @@ Figure&nbsp;15.4: <code>SlaveSel</code> and <code>SlaveReqM</code> hold the same
 </tr>
 </tbody>
 </table>
-<p>This is <a href="#fig-xbar-arrays" class="quarto-xref">Figure&nbsp;<span>15.4</span></a>. Each slave has exactly one requester, so each arbiter has nothing to decide, and both transactions start in the same cycle. <a href="#fig-xbar-ex1" class="quarto-xref">Figure&nbsp;<span>15.5</span></a> draws the same cycle as a crossbar, with the signals under the slave wires. Both crosspoints are filled, because the grants are 1 and the requests go out.</p>
+<p>This is <a href="#fig-xbar-arrays" class="quarto-xref">Figure&nbsp;<span>15.11</span></a>. Each slave has exactly one requester, so each arbiter has nothing to decide, and both transactions start in the same cycle. <a href="#fig-xbar-ex1" class="quarto-xref">Figure&nbsp;<span>15.12</span></a> draws the same cycle as a crossbar, with the signals under the slave wires. Both crosspoints are filled, because the grants are 1 and the requests go out.</p>
 <div id="fig-xbar-ex1" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
 <div aria-describedby="fig-xbar-ex1-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <img src="../images/blocks/xbar-ex1.svg" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-xbar-ex1-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;15.5: Example 1 as a crossbar. The data master is connected to the GPIO and the instruction master to the IMEM. Filled crosspoint: connected (<code>GrantM</code> and <code>SReq</code> are 1). Dashed ring: the master requests the slave but is not connected.
+Figure&nbsp;15.12: Example 1 as a crossbar. The data master is connected to the GPIO and the instruction master to the IMEM. Filled crosspoint: connected (<code>GrantM</code> and <code>SReq</code> are 1). Dashed ring: the master requests the slave but is not connected.
 </figcaption>
 </figure>
 </div>
-<p><strong>Example 2: contention.</strong> Both masters access the DMEM, as in <a href="#fig-xbar-contention" class="quarto-xref">Figure&nbsp;<span>15.11</span></a>. Both decoders produce the same select, and the requests of the slave have two bits set:</p>
+<p><strong>Example 2: contention.</strong> Both masters access the DMEM, as in <a href="#fig-xbar-contention" class="quarto-xref">Figure&nbsp;<span>15.17</span></a>. Both decoders produce the same select, and the requests of the slave have two bits set:</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 33%">
@@ -848,14 +1280,14 @@ Figure&nbsp;15.5: Example 1 as a crossbar. The data master is connected to the G
 </tbody>
 </table>
 <p>In cycle 2 the grant already names the instruction master, but <code>SReq</code> of the DMEM is still 0, because the slave is busy with the first access. The grant becomes a transaction in cycle 3. This is the difference between a decision of the arbiter and a request that goes out.</p>
-<p><a href="#fig-xbar-ex2a" class="quarto-xref">Figure&nbsp;<span>15.6</span></a> and <a href="#fig-xbar-ex2b" class="quarto-xref">Figure&nbsp;<span>15.7</span></a> show the two cycles. In cycle 1 the instruction master has the dashed ring: it asks for the DMEM, and the arbiter has not chosen it. In cycle 2 the data master no longer requests, so its row has no crosspoint, although <code>SlaveSel[MASTER_D]</code> still holds the decoded old address. The mask <code>MReq</code> removes it from <code>SlaveReqM</code>. The instruction master now has the grant, but the ring stays dashed, because <code>SReq</code> is 0.</p>
+<p><a href="#fig-xbar-ex2a" class="quarto-xref">Figure&nbsp;<span>15.13</span></a> and <a href="#fig-xbar-ex2b" class="quarto-xref">Figure&nbsp;<span>15.14</span></a> show the two cycles. In cycle 1 the instruction master has the dashed ring: it asks for the DMEM, and the arbiter has not chosen it. In cycle 2 the data master no longer requests, so its row has no crosspoint, although <code>SlaveSel[MASTER_D]</code> still holds the decoded old address. The mask <code>MReq</code> removes it from <code>SlaveReqM</code>. The instruction master now has the grant, but the ring stays dashed, because <code>SReq</code> is 0.</p>
 <div id="fig-xbar-ex2a" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
 <div aria-describedby="fig-xbar-ex2a-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <img src="../images/blocks/xbar-ex2a.svg" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-xbar-ex2a-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;15.6: Example 2, cycle 1. Both masters ask for the DMEM, and the arbiter connects the data master. Filled crosspoint: connected (<code>GrantM</code> and <code>SReq</code> are 1). Dashed ring: the master requests the slave but is not connected.
+Figure&nbsp;15.13: Example 2, cycle 1. Both masters ask for the DMEM, and the arbiter connects the data master. Filled crosspoint: connected (<code>GrantM</code> and <code>SReq</code> are 1). Dashed ring: the master requests the slave but is not connected.
 </figcaption>
 </figure>
 </div>
@@ -865,7 +1297,7 @@ Figure&nbsp;15.6: Example 2, cycle 1. Both masters ask for the DMEM, and the arb
 <img src="../images/blocks/xbar-ex2b.svg" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-xbar-ex2b-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;15.7: Example 2, cycle 2. The grant names the instruction master, but the DMEM is busy, so nobody is connected. Filled crosspoint: connected (<code>GrantM</code> and <code>SReq</code> are 1). Dashed ring: the master requests the slave but is not connected.
+Figure&nbsp;15.14: Example 2, cycle 2. The grant names the instruction master, but the DMEM is busy, so nobody is connected. Filled crosspoint: connected (<code>GrantM</code> and <code>SReq</code> are 1). Dashed ring: the master requests the slave but is not connected.
 </figcaption>
 </figure>
 </div>
@@ -903,124 +1335,68 @@ Figure&nbsp;15.7: Example 2, cycle 2. The grant names the instruction master, bu
 <img src="../images/blocks/xbar-ex3.svg" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-xbar-ex3-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;15.8: Example 3. The address matches no region, so the whole matrix is empty and the error responder answers.
+Figure&nbsp;15.15: Example 3. The address matches no region, so the whole matrix is empty and the error responder answers.
 </figcaption>
 </figure>
 </div>
 </section>
-<section id="arbitration" class="level3" data-number="15.5.5">
-<h3 data-number="15.5.5" class="anchored" data-anchor-id="arbitration"><span class="header-section-number">15.5.5</span> Arbitration</h3>
-<div id="fig-arbiter" class="quarto-float quarto-figure quarto-figure-center anchored">
+<section id="routing-the-responses" class="level3" data-number="15.5.7">
+<h3 data-number="15.5.7" class="anchored" data-anchor-id="routing-the-responses"><span class="header-section-number">15.5.7</span> Routing the responses</h3>
+<div id="fig-xbar-gen-response" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
-<div aria-describedby="fig-arbiter-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<img src="../images/blocks/arbiter.svg" class="img-fluid figure-img">
+<div aria-describedby="fig-xbar-gen-response-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/xbar-gen-response.svg" class="img-fluid figure-img">
 </div>
-<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-arbiter-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;15.9: The arbiter of HIPV is a priority encoder without state (top). Round robin (bottom) is a common alternative. It masks the masters below a pointer, falls back to the whole request vector when none is left, and moves the pointer past the master that was granted. HIPV does not implement it.
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-xbar-gen-response-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;15.16: One copy of the response generate loop, <code>gen_response[m]</code>, for the data master. The pending slave register is loaded with the index of the granted slave, and it selects which slave’s <code>rvalid</code> and <code>rdata</code> reach the master. Here the data master was granted the DMEM, so the response of the DMEM goes to it.
 </figcaption>
 </figure>
 </div>
-<div id="fig-arb-policies" class="quarto-float quarto-figure quarto-figure-center anchored">
-<figure class="quarto-float quarto-float-fig figure">
-<div aria-describedby="fig-arb-policies-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<img src="../images/waves/arb_policies.svg" class="img-fluid figure-img">
-</div>
-<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-arb-policies-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;15.10: The same requests under fixed priority, which HIPV uses, and under round robin, for an arbiter with three masters whose slave accepts one request per cycle. Fixed priority grants master 0 forever. Round robin shares the slave, and gives master 2 a turn as soon as it asks.
-</figcaption>
-</figure>
-</div>
-<p>The decoders say what each master wants. If both masters want the same slave in the same cycle, somebody has to choose. For every slave, the request vector contains one bit per master, set when that master is requesting, targets this slave, and the address is mapped:</p>
-<div class="sourceCode" id="cb8"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>  SlaveReqM[<span class="kw">s</span>][i] = MReq[i] &amp; SlaveSel[i][<span class="kw">s</span>] &amp; ~DecErr[i];</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
-<p>An <code>obi_arbiter</code> takes this vector and returns a one-hot <code>Grant</code>. HIPV uses <strong>fixed priority</strong>: the requesting master with the lowest index always wins. The module has no clock and no state, only the number of masters as a parameter:</p>
-<div class="sourceCode" id="cb9"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="kw">module</span> obi_arbiter #(<span class="kw">parameter</span> NUM_MASTERS = <span class="dv">2</span>) (</span>
-<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [NUM_MASTERS<span class="dv">-1</span>:<span class="dv">0</span>] Req,</span>
-<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span> [NUM_MASTERS<span class="dv">-1</span>:<span class="dv">0</span>] Grant);</span>
-<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>  <span class="co">// scan from the highest index down so the lowest set bit wins last</span></span>
-<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>  <span class="kw">always_comb</span> <span class="kw">begin</span></span>
-<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>    Grant = '<span class="dv">0</span>;</span>
-<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">for</span> (<span class="kw">int</span> i = NUM_MASTERS - <span class="dv">1</span>; i &gt;= <span class="dv">0</span>; i--)</span>
-<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>      <span class="kw">if</span> (Req[i]) <span class="kw">begin</span></span>
-<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>        Grant    = '<span class="dv">0</span>;</span>
-<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>        Grant[i] = <span class="bn">1'b1</span>;</span>
-<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a>      <span class="kw">end</span></span>
-<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>  <span class="kw">end</span></span>
-<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a><span class="kw">endmodule</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
-<p>The block starts with the default <code>Grant = '0</code>, so an empty request vector gives an empty grant. Then the loop visits the masters from the highest index down to 0. Every time it finds a set bit <code>Req[i]</code>, it first clears <code>Grant</code>, and then sets only bit <code>i</code>. The clearing matters, because an earlier iteration, for a higher index, may already have set another bit. The loop goes downwards on purpose. The visit of the lowest index comes last, so its assignment overwrites all the earlier ones, and the lowest set bit wins.</p>
-<p>Three requests show the behavior, with three masters:</p>
-<table class="caption-top table">
-<colgroup>
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
-</colgroup>
-<thead>
-<tr class="header">
-<th><code>Req</code></th>
-<th>Visits</th>
-<th>Result <code>Grant</code></th>
-<th>Winner</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td><code>3'b000</code></td>
-<td>no bit is set</td>
-<td><code>3'b000</code></td>
-<td>nobody</td>
-</tr>
-<tr class="even">
-<td><code>3'b110</code></td>
-<td><code>i = 2</code> sets <code>Grant = 100</code>, <code>i = 1</code> sets <code>Grant = 010</code>, <code>i = 0</code> does nothing</td>
-<td><code>3'b010</code></td>
-<td>master 1</td>
-</tr>
-<tr class="odd">
-<td><code>3'b111</code></td>
-<td><code>i = 2</code>, <code>i = 1</code> and <code>i = 0</code> all assign, the last one stays</td>
-<td><code>3'b001</code></td>
-<td>master 0</td>
-</tr>
-</tbody>
-</table>
-<p>In the SoC, with two masters, <code>2'b11</code> gives <code>2'b01</code>: the data master, which has index 0, wins over the instruction master. Because <code>MASTER_D</code> is index 0, the order of the indices in the package is the priority.</p>
-<p>The loop does not run in time. The block describes combinational logic, and the synthesis tool unrolls the loop, since <code>NUM_MASTERS</code> is a constant. The result is a chain of multiplexers, in which a request of a lower index overrides the choice of all the higher ones. This is a <strong>priority encoder</strong>, written as a loop so that it works for any number of masters.</p>
-<p>The price of fixed priority is <strong>starvation</strong>. If the master with the lowest index requests all the time, the others never get the slave. In <a href="#fig-arb-policies" class="quarto-xref">Figure&nbsp;<span>15.10</span></a> master 0 and master 1 both request from cycle 2 on, and master 2 requests in cycles 6 to 9. Under fixed priority, master 0 is granted in every cycle, and masters 1 and 2 never get the slave. In this SoC it is not a practical problem, because the LSU issues at most one transaction per instruction, so the fetch always finds gaps.</p>
-<p>The usual alternative is <strong>round robin</strong>, shown at the bottom of <a href="#fig-arbiter" class="quarto-xref">Figure&nbsp;<span>15.9</span></a> and in the lower rows of <a href="#fig-arb-policies" class="quarto-xref">Figure&nbsp;<span>15.10</span></a>. It is not part of the SoC, but it shows what fixed priority gives up. The round robin arbiter keeps a pointer <code>Ptr</code> to the master that has priority in this round. It first masks out the masters below the pointer and finds the lowest set bit of what is left. If no master at or above the pointer is requesting, it wraps around and takes the lowest set bit of the whole request vector. When a grant is really taken, the pointer moves past the master that was served. In the figure the grants alternate between masters 0 and 1, master 2 is served as soon as it asks in cycle 6, and when it stops requesting, the arbiter goes back to masters 0 and 1. The price is a register for the pointer and an update signal for each slave. Other policies exist as well, such as weighted round robin, where a master gets several turns per round, or time-division schemes with fixed slots. Each of them replaces only the logic that chooses the winner, and the rest of the crossbar stays as it is. The figure shows the arbiter alone, with a slave that accepts one request per cycle. In the SoC, <code>SlaveBusy</code> also spaces the grants out in time, but the order of the grants is the same.</p>
-<p>The request of the slave is the OR of the requests of the masters, with one more condition:</p>
-<div class="sourceCode" id="cb10"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> SReq[<span class="kw">s</span>] = |SlaveReqM[<span class="kw">s</span>] &amp; ~SlaveBusy[<span class="kw">s</span>];</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
-<p><code>SlaveBusy[s]</code> is a register that the crossbar sets when a request is granted and clears when the slave answers. While it is set, the crossbar does not present a second request to the slave. The slaves of this SoC handle one access at a time, and this is why two masters that access the same slave are serialized.</p>
-</section>
-<section id="routing-the-responses" class="level3" data-number="15.5.6">
-<h3 data-number="15.5.6" class="anchored" data-anchor-id="routing-the-responses"><span class="header-section-number">15.5.6</span> Routing the responses</h3>
-<p>OBI separates the address phase from the response phase, and the response carries no ID. When a slave raises <code>rvalid</code>, the crossbar has to know which master the response belongs to. So at the moment of the grant, it records the answer in two registers per master:</p>
-<ul>
-<li><code>PendValid[m]</code> says that master <code>m</code> waits for a response.</li>
-<li><code>PendSlave[m]</code> says which slave owes it.</li>
-</ul>
-<p>The response is then routed by these two registers:</p>
-<div class="sourceCode" id="cb11"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> MRvalid[m] = (PendValid[m] &amp; SRvalid[PendSlave[m]]) | ErrPend[m];</span>
-<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> MRdata[m*<span class="dv">32</span> +: <span class="dv">32</span>] = ErrPend[m] ? <span class="bn">32'b0</span></span>
-<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>                                         : SRdata[PendSlave[m]*<span class="dv">32</span> +: <span class="dv">32</span>];</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
-<p>The expression <code>SRvalid[PendSlave[m]]</code> selects the valid signal of the slave that master <code>m</code> is waiting for, and <code>SRdata[PendSlave[m]*32 +: 32]</code> selects the data of the same slave. This is the read data multiplexer from the general bus structure of the <a href="../chapters/07b-soc.html">previous chapter</a>, controlled not by the current address, but by a register that was loaded when the request was granted. It has to work this way, because the address has long since changed when the response arrives.</p>
+<p>The decoders, the arbiters and the request multiplexers carry the address phase from the masters to the slaves. The response phase goes the other way, from the slaves back to the masters, and it has a problem of its own. OBI separates the two phases, and the response carries no ID. When a slave raises <code>rvalid</code>, nothing in the response says which master it belongs to, and by then the master may already show a new address. The crossbar therefore has to remember, at the moment of the grant, which slave owes each master an answer.</p>
+<p>It keeps this in two signals for each master:</p>
+<div class="sourceCode" id="cb20"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">localparam</span> <span class="kw">int</span> <span class="kw">unsigned</span> SEL_W = (NUM_SLAVES &gt; <span class="dv">1</span>) ? <span class="kw">$clog2</span>(NUM_SLAVES) : <span class="dv">1</span>;</span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">logic</span> [SEL_W<span class="dv">-1</span>:<span class="dv">0</span>]        PendSlave[NUM_MASTERS];</span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">logic</span> [NUM_MASTERS<span class="dv">-1</span>:<span class="dv">0</span>]  PendValid;</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p><code>PendValid[m]</code> says that master <code>m</code> waits for a response. <code>PendSlave[m]</code> says which slave owes it. Unlike the one-hot vectors of the address phase, <code>PendSlave</code> holds the slave as a binary <strong>index</strong>, so it needs only <code>SEL_W = $clog2(NUM_SLAVES)</code> bits, which is 3 bits for five slaves. The condition in the <code>localparam</code> keeps the width at least 1 bit, because a crossbar with a single slave would otherwise get a zero-width register.</p>
+<p>A third <code>generate for</code> loop, again over the masters, builds the response path of each master:</p>
+<div class="sourceCode" id="cb21"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">generate</span></span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">for</span> (m = <span class="dv">0</span>; m &lt; NUM_MASTERS; m++) <span class="kw">begin :</span><span class="dt"> </span><span class="kw">gen_response</span></span>
+<span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a>      <span class="kw">always_ff</span> @(<span class="kw">posedge</span> clk)</span>
+<span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> (reset) <span class="kw">begin</span></span>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a>          PendValid[m] &lt;= <span class="bn">1'b0</span>;</span>
+<span id="cb21-6"><a href="#cb21-6" aria-hidden="true" tabindex="-1"></a>          PendSlave[m] &lt;= '<span class="dv">0</span>;</span>
+<span id="cb21-7"><a href="#cb21-7" aria-hidden="true" tabindex="-1"></a>        <span class="kw">end</span> <span class="kw">else</span> <span class="kw">if</span> (NormalGnt[m]) <span class="kw">begin</span></span>
+<span id="cb21-8"><a href="#cb21-8" aria-hidden="true" tabindex="-1"></a>          PendValid[m] &lt;= <span class="bn">1'b1</span>;</span>
+<span id="cb21-9"><a href="#cb21-9" aria-hidden="true" tabindex="-1"></a>          <span class="kw">for</span> (<span class="kw">int</span> j = <span class="dv">0</span>; j &lt; NUM_SLAVES; j++)</span>
+<span id="cb21-10"><a href="#cb21-10" aria-hidden="true" tabindex="-1"></a>            <span class="kw">if</span> (GrantM[j][m] &amp; SReq[j] &amp; SGnt[j]) PendSlave[m] &lt;= SEL_W'(j);</span>
+<span id="cb21-11"><a href="#cb21-11" aria-hidden="true" tabindex="-1"></a>        <span class="kw">end</span> <span class="kw">else</span> <span class="kw">if</span> (MRvalid[m]) <span class="kw">begin</span></span>
+<span id="cb21-12"><a href="#cb21-12" aria-hidden="true" tabindex="-1"></a>          PendValid[m] &lt;= <span class="bn">1'b0</span>;</span>
+<span id="cb21-13"><a href="#cb21-13" aria-hidden="true" tabindex="-1"></a>        <span class="kw">end</span></span>
+<span id="cb21-14"><a href="#cb21-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb21-15"><a href="#cb21-15" aria-hidden="true" tabindex="-1"></a>      <span class="kw">assign</span> MRvalid[m] = (PendValid[m] &amp; SRvalid[PendSlave[m]]) | ErrPend[m];</span>
+<span id="cb21-16"><a href="#cb21-16" aria-hidden="true" tabindex="-1"></a>      <span class="kw">assign</span> MRdata[m*<span class="dv">32</span> +: <span class="dv">32</span>] = ErrPend[m] ? <span class="bn">32'b0</span></span>
+<span id="cb21-17"><a href="#cb21-17" aria-hidden="true" tabindex="-1"></a>                                             : SRdata[PendSlave[m]*<span class="dv">32</span> +: <span class="dv">32</span>];</span>
+<span id="cb21-18"><a href="#cb21-18" aria-hidden="true" tabindex="-1"></a>    <span class="kw">end</span></span>
+<span id="cb21-19"><a href="#cb21-19" aria-hidden="true" tabindex="-1"></a>  <span class="kw">endgenerate</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The register is loaded in the cycle of the grant. <code>NormalGnt[m]</code> is the grant that the master sees, and the inner loop finds the slave <code>j</code> that produced it, with the same condition as <code>NormalGnt</code> itself. The loop turns the one-hot grant into the binary index <code>j</code>, so it works as an encoder. The cast <code>SEL_W'(j)</code> cuts the integer <code>j</code> down to the width of the register. When the response arrives, <code>MRvalid[m]</code> clears <code>PendValid[m]</code>, and the master is free for its next transaction.</p>
+<p>The two <code>assign</code> statements route the response. The expression <code>SRvalid[PendSlave[m]]</code> selects the valid signal of the slave that master <code>m</code> is waiting for, and <code>SRdata[PendSlave[m]*32 +: 32]</code> selects the data of the same slave. Together they form the <strong>response multiplexer</strong> of <a href="#fig-xbar-gen-response" class="quarto-xref">Figure&nbsp;<span>15.16</span></a>. It is the read data multiplexer from the general bus structure of the <a href="../chapters/07b-soc.html">previous chapter</a>, with one difference. Its select is not the current address, but a register that was loaded when the request was granted. It has to work this way, because the address has long since changed when the response arrives. The term <code>ErrPend[m]</code> adds the response of the error responder, which we describe in the section on unmapped addresses.</p>
+<p>Take a load of the data master from the DMEM. In the cycle of the grant, <code>NormalGnt[MASTER_D]</code> is 1 and <code>GrantM[SLAVE_DMEM]</code> names the data master, so the register stores <code>PendSlave[MASTER_D] = 1</code> and sets <code>PendValid[MASTER_D]</code>. In the next cycle, the DMEM raises <code>SRvalid[1]</code>. The multiplexer of the data master selects input 1, so <code>MRvalid[MASTER_D]</code> rises and the master receives the data of the DMEM. At the same time, the multiplexer of the instruction master looks at its own register and ignores the DMEM. The same cycle clears <code>PendValid[MASTER_D]</code>.</p>
 <p>This scheme is correct only because each master has at most one transaction outstanding. It is the main structural assumption of the interconnect. If we added a prefetch buffer with several fetches in flight, <code>PendSlave</code> would have to become a FIFO for each master, and responses from different slaves would have to be put back in order. That is a design step, not a small change.</p>
 </section>
-<section id="two-masters-one-slave" class="level3" data-number="15.5.7">
-<h3 data-number="15.5.7" class="anchored" data-anchor-id="two-masters-one-slave"><span class="header-section-number">15.5.7</span> Two masters, one slave</h3>
+<section id="two-masters-one-slave" class="level3" data-number="15.5.8">
+<h3 data-number="15.5.8" class="anchored" data-anchor-id="two-masters-one-slave"><span class="header-section-number">15.5.8</span> Two masters, one slave</h3>
 <div id="fig-xbar-contention" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
 <div aria-describedby="fig-xbar-contention-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <img src="../images/waves/xbar_contention.svg" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-xbar-contention-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;15.11: Both masters read the DMEM window in the same cycle. The crossbar grants the data master first and the instruction master two cycles later, and routes each response to the master that asked.
+Figure&nbsp;15.17: Both masters read the DMEM window in the same cycle. The crossbar grants the data master first and the instruction master two cycles later, and routes each response to the master that asked.
 </figcaption>
 </figure>
 </div>
-<p><a href="#fig-xbar-contention" class="quarto-xref">Figure&nbsp;<span>15.11</span></a> puts the three mechanisms together. Both masters read the DMEM slave, and every slave in this trace answers in one cycle.</p>
+<p><a href="#fig-xbar-contention" class="quarto-xref">Figure&nbsp;<span>15.17</span></a> puts the three mechanisms together. Both masters read the DMEM slave, and every slave in this trace answers in one cycle.</p>
 <ol type="1">
 <li><strong>Cycle 1.</strong> Both masters request, and both decoders select the DMEM. The arbiter picks the data master, because of its higher priority. Its request goes to the slave, which grants it. The instruction master keeps waiting with <code>MReq</code> high and no grant.</li>
 <li><strong>Cycle 2.</strong> The slave answers with <code>SRvalid</code>. The pending slave register of the data master says that the DMEM owes it a response, so <code>MRvalid</code> of the data master rises. Meanwhile <code>SlaveBusy</code> is set, which blocks the request of the instruction master.</li>
@@ -1029,9 +1405,18 @@ Figure&nbsp;15.11: Both masters read the DMEM window in the same cycle. The cros
 </ol>
 <p>Two accesses to the same slave took four cycles, two for each. If the masters had targeted different slaves, both transactions would have started in cycle 1 and both would have been answered in cycle 2, which is the concurrency that we wanted from the crossbar.</p>
 </section>
-<section id="unmapped-addresses" class="level3" data-number="15.5.8">
-<h3 data-number="15.5.8" class="anchored" data-anchor-id="unmapped-addresses"><span class="header-section-number">15.5.8</span> Unmapped addresses</h3>
+<section id="unmapped-addresses" class="level3" data-number="15.5.9">
+<h3 data-number="15.5.9" class="anchored" data-anchor-id="unmapped-addresses"><span class="header-section-number">15.5.9</span> Unmapped addresses</h3>
 <p>What happens when a program accesses an address that belongs to no slave? A bus that waits for a slave that does not exist would hang, and a hung simulation is much harder to diagnose than a wrong value. The crossbar therefore has an internal <strong>error responder</strong>. When <code>DecErr</code> is 1 for a requesting master, the crossbar grants the request immediately, without involving any slave, and one cycle later it delivers <code>rvalid</code> with zero read data. The master cannot tell this from a real grant and a real response, only the value is zero. The bus never hangs, and a stray load returns zero.</p>
+<p>The error responder is only three lines and one register:</p>
+<div class="sourceCode" id="cb22"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a>  <span class="co">// unmapped address: grant at once, respond next cycle</span></span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> ErrGnt = MReq &amp; DecErr &amp; ~ErrPend;</span>
+<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> MGnt   = NormalGnt | ErrGnt;</span>
+<span id="cb22-4"><a href="#cb22-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb22-5"><a href="#cb22-5" aria-hidden="true" tabindex="-1"></a>  <span class="kw">always_ff</span> @(<span class="kw">posedge</span> clk)</span>
+<span id="cb22-6"><a href="#cb22-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> (reset) ErrPend &lt;= '<span class="dv">0</span>;</span>
+<span id="cb22-7"><a href="#cb22-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">else</span> ErrPend &lt;= ErrGnt;</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p><code>ErrGnt[m]</code> grants master <code>m</code> when it requests an unmapped address. The register <code>ErrPend[m]</code> remembers this for one cycle, and in that next cycle it produces the response. We have already seen where it enters: <code>MRvalid[m]</code> contains the term <code>| ErrPend[m]</code>, and <code>MRdata</code> is forced to zero while <code>ErrPend[m]</code> is set. The term <code>~ErrPend</code> in the grant keeps the master from being granted again while it still waits for this response, which keeps the rule of one outstanding transaction.</p>
 <p>OBI has an <code>err</code> signal for this purpose, and a natural extension is to route it to the core and to turn it into a load/store fault. As we said above, the processor has no traps yet, so for now the zero is all that the program sees.</p>
 </section>
 </section>
@@ -1039,7 +1424,7 @@ Figure&nbsp;15.11: Both masters read the DMEM window in the same cycle. The cros
 <h2 data-number="15.6" class="anchored" data-anchor-id="summary"><span class="header-section-number">15.6</span> Summary</h2>
 <p>The HIPV SoC joins the HIPV core with a crossbar, one RAM and three peripherals. It follows the idea of the FPRO platform, a small and readable SoC, but with our own processor and the OBI protocol.</p>
 <p>The SoC uses memory-mapped I/O. Memories and devices share one address space, a device is a set of registers, and the program reaches them with ordinary loads and stores. The processor needs no special support, and all the work is done by the interconnect, which decides from the address who answers.</p>
-<p>The processor has two OBI masters, the LSU on the data port and the IFU on the instruction port. The crossbar connects them to five slaves. A decoder for each master matches the upper bits of the address against the regions of the address map. An arbiter for each slave chooses between the masters that want it. Pending slave registers remember where each response must go, because OBI responses carry no ID, and an error responder answers the addresses that belong to no slave, so the bus cannot hang.</p>
+<p>The processor has two OBI masters, the LSU on the data port and the IFU on the instruction port. The crossbar connects them to five slaves. A decoder for each master matches the upper bits of the address against the regions of the address map. An arbiter for each slave chooses between the masters that want it, with fixed priority, and a request multiplexer passes the address phase of the winner to the slave. Pending slave registers remember where each response must go, because OBI responses carry no ID, and an error responder answers the addresses that belong to no slave, so the bus cannot hang. All of this hardware is built by <code>generate for</code> loops whose bounds come from <code>hipv_soc_pkg</code>, so the crossbar grows with the address map.</p>
 <p>In the next chapters we describe the slaves behind the crossbar, starting with the memory.</p>
 
 
