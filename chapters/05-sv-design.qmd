@@ -17,6 +17,8 @@ format:
 - Describe combinational logic with `always_comb`: multiplexers and decoders
 - Explain the difference between `=` and `<=`, and why each block uses one
   of them
+- Package a combinational calculation in a function, and replicate
+  hardware with `generate`
 - Assemble a design from smaller modules, and test it with a testbench
 
 ## Two styles of design
@@ -796,6 +798,106 @@ This is the behavior every pipeline relies on, and it is why the swap
 the two in one block.
 :::
 
+## Functions
+
+::: {.content-visible when-format="revealjs"}
+```systemverilog
+function automatic logic [31:0] sign_ext12(input logic [11:0] x);
+  return {{20{x[11]}}, x};
+endfunction
+
+assign ImmExtD = sign_ext12(InstrD[31:20]);
+```
+
+- A **function**: a named combinational calculation with a **return value**
+- `automatic`: every call has its **own** variables
+- Called inside an **expression**: `assign`, `always_comb`
+- No clock, no delay, **no state**
+- Each call becomes its **own copy** of the logic
+:::
+
+::: {.content-visible unless-format="revealjs"}
+When the same calculation appears several times in a module, or when an
+expression becomes too long to read, we give it a name. In SystemVerilog,
+this is a **function**: a piece of combinational logic that takes some
+inputs and returns one value. Here is the sign extension of a 12-bit
+immediate, which the decoder of HIPV does for I-type instructions:
+
+```systemverilog
+function automatic logic [31:0] sign_ext12(input logic [11:0] x);
+  return {{20{x[11]}}, x};
+endfunction
+
+assign ImmExtD = sign_ext12(InstrD[31:20]);
+```
+
+A function has four parts. The keyword `automatic` says that every call has
+its own copy of the variables, which is the safe choice and the one we always
+use. The **return type**, here `logic [31:0]`, gives the width of the result.
+The **inputs** are declared like the ports of a module. The body ends with
+`return`, which gives the value. The function is then called inside an
+expression, like an operator, in an `assign`, in an `always_comb` block, or
+in the condition of an `if`.
+
+Here is a second function, for an address decoder. The decoder that we wrote
+earlier in this chapter compared a different slice of the address with a
+different constant for every region. With a function, we can write the
+comparison once, and give it the base address and the size of the region:
+
+```systemverilog
+function automatic logic in_region(input logic [31:0] A, Base, Size);
+  return (A & ~(Size - 32'd1)) == Base;
+endfunction
+
+assign SlaveSel[SLAVE_UART] = in_region(Addr, UART_BASE, UART_SIZE);
+assign SlaveSel[SLAVE_GPIO] = in_region(Addr, GPIO_BASE, GPIO_SIZE);
+```
+
+The size is a power of two, so `Size - 1` is a mask of ones in the lower bits,
+and its complement keeps the upper bits of the address. A region matches when
+these upper bits equal the base. The function is written once, and each call
+with different constants becomes its own comparator. (The decoder of the HIPV
+crossbar, which we meet in the chapter on the SoC, makes the same comparison
+without a function. It compares slices such as `Addr[31:12]` directly,
+because there are only five regions. A function pays off when the same
+calculation appears many times.)
+
+A function can also contain a loop. This one finds the lowest set bit of a
+vector and returns it as a one-hot vector, which is what the arbiter of the
+HIPV crossbar does:
+
+```systemverilog
+function automatic logic [N-1:0] lowest_set(input logic [N-1:0] R);
+  logic [N-1:0] Y;
+  Y = '0;
+  for (int i = N - 1; i >= 0; i--)
+    if (R[i]) Y = (1 << i);
+  return Y;
+endfunction
+```
+
+The loop does not run in time, as it would in a program. Because `N` is a
+constant, the tool unrolls it and builds a chain of multiplexers in which a
+lower index overrides all the higher ones. The loop only makes it possible to
+write this priority logic for any `N` in a few lines. (The HIPV arbiter
+writes the same loop directly in an `always_comb` block instead of a
+function. The hardware is the same.) The variable `Y` is
+assigned on every path, starting with the default `'0`, so the function cannot
+create a latch. We use the *default first, then override* pattern here as well.
+
+What a function is not: it is not a module. It has no instances, no clock, and
+no delay, and it cannot remember anything. It cannot contain a flip-flop, and
+that is why we use it only for combinational logic. When we need a register
+or a block with its own hierarchy, we write a module.
+
+| | Function | Module |
+|---|---|---|
+| What it describes | a combinational calculation | any hardware, also registers |
+| Output | one value, returned | any number of output ports |
+| How we use it | called in an expression | instantiated with a name |
+| Appears in a schematic as | logic, merged into the caller | a box, a level of hierarchy |
+:::
+
 ## Structural design: module instances
 
 ::: {.content-visible when-format="revealjs"}
@@ -904,6 +1006,155 @@ loop through the register, which is the only place where the loop is broken
 by a clock.
 
 ![The PC loop of HIPV, drawn by Yosys with the three cells expanded into their hardware: the `$sdffe` register, the `+4` adder, and the next-PC multiplexer.](../images/rtl/pc_unit.svg){#fig-pc-unit}
+:::
+
+### Generate: many copies of a structure
+
+::: {.content-visible when-format="revealjs"}
+```systemverilog
+module ripple_adder #(parameter N = 4) (
+    input  logic [N-1:0] a, b,
+    output logic [N-1:0] sum,
+    output logic         cout);
+
+  logic [N:0] c;
+  assign c[0] = 1'b0;
+
+  genvar i;
+  generate
+    for (i = 0; i < N; i++) begin : gen_fa
+      full_adder fa (.a(a[i]), .b(b[i]), .cin(c[i]),
+                     .sum(sum[i]), .cout(c[i+1]));
+    end
+  endgenerate
+
+  assign cout = c[N];
+endmodule
+```
+
+- `generate for`: **copy** hardware `N` times, `N` is a **parameter**
+- `genvar`: a loop variable that exists only at **elaboration**
+- The label (`gen_fa`) names every copy: `gen_fa[0].fa`, `gen_fa[1].fa`
+- Not a program loop: it builds **N pieces of hardware**
+- `generate if`: choose **between two descriptions** by a parameter
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The `adder4bit` of the previous chapter has a fixed width. To write a 32-bit
+adder, we would have to write 32 copies of a full adder by hand, and a 64-bit
+one would be another file. The **generate** construct solves this. A
+`generate for` loop replicates a piece of hardware as many times as we tell
+it, and the number is a parameter. Here is the ripple-carry adder again, as a
+chain of `N` full adders:
+
+```systemverilog
+module full_adder (input  logic a, b, cin,
+                   output logic sum, cout);
+  assign sum  = a ^ b ^ cin;
+  assign cout = (a & b) | (cin & (a ^ b));
+endmodule
+
+module ripple_adder #(parameter N = 4) (
+    input  logic [N-1:0] a, b,
+    output logic [N-1:0] sum,
+    output logic         cout);
+
+  logic [N:0] c;                 // carries, c[0] is the carry in
+  assign c[0] = 1'b0;
+
+  genvar i;
+  generate
+    for (i = 0; i < N; i++) begin : gen_fa
+      full_adder fa (.a(a[i]), .b(b[i]), .cin(c[i]),
+                     .sum(sum[i]), .cout(c[i+1]));
+    end
+  endgenerate
+
+  assign cout = c[N];
+endmodule
+```
+
+The carry vector `c` has `N + 1` bits. Bit 0 is the carry in, which we tie
+to 0, and bit `i + 1` is the carry out of stage `i`, so the loop connects each
+stage to its neighbor. @fig-ripple-adder shows the result for the default
+`N = 4`. It is the same carry chain that we wrote by hand with
+`adder4bit`, with four instances of the same cell.
+
+![The `ripple_adder` with `N = 4`: the `generate for` loop created four `full_adder` instances, chained through the carry.](../images/rtl/ripple_adder.svg){#fig-ripple-adder}
+
+There are four things to know about this code:
+
+- **`genvar`** declares the loop variable of a generate loop. It is not a
+  signal and not a variable of the hardware. It exists only while the tool
+  builds the design, which is called **elaboration**. We cannot use it
+  anywhere else.
+- **The loop runs at elaboration, not in time.** Nothing in the hardware
+  counts from 0 to `N - 1`. The tool executes the loop once, before the
+  simulation or synthesis starts, and creates `N` copies of everything inside.
+  This is why the bounds of the loop must be constants, such as a parameter.
+- **The block needs a label**, here `gen_fa`. Each copy gets a name from it:
+  the instances are called `gen_fa[0].fa`, `gen_fa[1].fa`, and so on. We see
+  these names in the waveform viewer, and they are the way to find one copy
+  among many.
+- **A generate loop can contain more than instances.** It may hold `assign`
+  statements, `always_ff` and `always_comb` blocks, and declarations. Whatever
+  is inside is replicated.
+
+The crossbar of the HIPV SoC uses the same construct. It needs an arbiter and
+a request signal for every slave, and the number of slaves comes from a
+package, so adding a slave to the package adds an arbiter. This is the code,
+reduced to the loop:
+
+```systemverilog
+  genvar s;
+  generate
+    for (s = 0; s < NUM_SLAVES; s++) begin : gen_slave
+      obi_arbiter #(.NUM_MASTERS(NUM_MASTERS))
+        arb(.Req(SlaveReqM[s]), .Grant(GrantM[s]));
+
+      assign SReq[s] = |SlaveReqM[s] & ~SlaveBusy[s];
+    end
+  endgenerate
+```
+
+Every iteration instantiates one arbiter and one `assign`, both indexed with
+`s`. In the array `SlaveReqM[s]`, which we meet in the chapter about the SoC,
+the loop variable picks the elements that belong to this copy.
+
+The second form of generate chooses what to build, or checks a condition,
+instead of repeating one description. A `generate if` has a condition that
+must be a constant, and only the branch that is true is built. A good use is a
+check that costs no hardware. The address decoder of the crossbar compares the
+upper bits of the address, and the number of bits must match the size of the
+regions in the package. It verifies this when the design is built:
+
+```systemverilog
+  if (IMEM_SIZE != 32'd1 << MEM_LSB || DMEM_SIZE != 32'd1 << MEM_LSB) begin : gen_check_mem
+    $error("memory region size does not match MEM_LSB");
+  end
+```
+
+The condition is made of constants, so the tool evaluates it during
+elaboration. If it is true, the tool stops with the error message, and if it
+is false, the block is empty and produces nothing. The same form can also
+select between two descriptions, with an `else` branch. The branch that is not
+selected does not exist in the hardware. It costs nothing, and it may even
+refer to signals that the selected branch does not need.
+
+A `for` loop can appear in two different places, and they are easy to confuse:
+
+| | `generate for` | `for` in `always_comb` or in a function |
+|---|---|---|
+| Where it lives | at the level of the module | inside a procedural block |
+| Loop variable | `genvar` | `int` |
+| What it replicates | instances, `assign`, `always` blocks, declarations | statements |
+| Can instantiate a module | yes | no |
+| What runs | elaboration builds the copies | the tool unrolls the statements |
+
+In both cases the loop produces hardware and does not run in time. The rule
+of thumb is simple: if we need to create instances or separate blocks, we use
+`generate for`. If we only need to compute a value in a repetitive way, a loop
+inside `always_comb` or in a function is enough.
 :::
 
 ## Testbenches

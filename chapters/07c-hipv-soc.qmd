@@ -1,0 +1,1450 @@
+---
+title: "The HIPV SoC"
+format:
+  revealjs:
+    slide-level: 3
+---
+
+# The HIPV SoC {#sec-hipv-soc .unnumbered}
+
+## Goal for this week
+
+- Know the parts of the HIPV SoC and how they are connected
+- Explain the memory-mapped I/O (MMIO) scheme and read the address map
+- Follow an access of the processor to a device, from the `sw` instruction to
+  the slave that it reaches
+- Describe how the crossbar decodes addresses, arbitrates between the two
+  masters, and routes the responses back
+
+## Introduction
+
+### A platform for learning
+
+::: {.content-visible when-format="revealjs"}
+- Our SoC follows the **FPRO** platform of Pong P. Chu
+  - *simple*: easy to use and understand
+  - *portable*: plain SystemVerilog, no vendor IP
+  - *functional*: runs real programs, but is not a commercial platform
+  - *educational*: built to be read
+- Differences to FPRO:
+  - the processor is **our own HIPV core**, not MicroBlaze
+  - the bus is **OBI**, not the FPRO bus
+  - the interconnect is a **crossbar**
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The SoC that we build in this chapter follows the spirit of the FPRO
+platform of Pong P. Chu, which the earlier generations of this course used.
+FPRO is *simple*, so that it is easy to use and understand. It is *portable*,
+because all its cores are developed from scratch and need no vendor IP. It is
+*functional*, which means that it can run real applications, although it is
+not as powerful as a commercial platform. And it is *educational*: it exists
+to be read and understood.
+
+HIPV SoC keeps these four properties, and it changes the three things that
+matter most. The processor is not a MicroBlaze, but our own HIPV core from the
+previous chapters, so we can see and change every part of it. The bus is not
+the FPRO bus, but OBI, which we described in the [previous
+chapter](07b-soc.qmd). And the interconnect is a crossbar, not a single shared
+bus, so that an instruction fetch and a data access to different devices can
+proceed in the same cycles.
+:::
+
+### The parts of the SoC
+
+![The HIPV SoC. The core has two OBI master ports. The crossbar connects them to five slaves. The slaves are described in the following chapters.](../images/blocks/hipv-soc.svg){#fig-hipv-soc}
+
+::: {.content-visible when-format="revealjs"}
+| Part | What it is |
+|---|---|
+| Processor | `hipv_core`, RV32I, two OBI **masters** (instruction, data) |
+| Interconnect | `obi_xbar`: decoder, arbiter, response routing |
+| Memory | one RAM, seen through two windows (code and data) |
+| Peripherals | UART, timer, GPIO |
+
+- Top level `hipv_soc`: **purely structural**, like `hipv_core`
+- Ports: clock, reset, and the pins of the peripherals
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The SoC has four kinds of parts (@fig-hipv-soc):
+
+| Part | What it is |
+|---|---|
+| Processor | `hipv_core`, the RV32I core, with two OBI master ports: one for instructions, one for data |
+| Interconnect | `obi_xbar`, the crossbar with the address decoder, the arbiter, and the routing of the responses |
+| Memory | one RAM, which the interconnect shows to the processor through two windows, one for code and one for data |
+| Peripherals | a UART, a timer, and a GPIO block |
+
+The top level, `hipv_soc`, is purely structural, like `hipv_core`. It
+instantiates these parts and connects them by name. Seen from the outside, the
+SoC has a clock, a synchronous reset, and the pins of its peripherals: the
+serial `Tx` and `Rx`, the `GpioIn` and `GpioOut` pins, and the compare-match
+output `TimerOverflow` of the timer.
+
+In this chapter we study the processor side and the interconnect. The memory
+and the peripherals are slaves of the interconnect, and each one gets its own
+chapter. Here we need them only as names and addresses.
+:::
+
+## Memory-mapped I/O
+
+### One address space
+
+::: {.content-visible when-format="revealjs"}
+- RV32I has **no I/O instructions**, only `lw` and `sw`
+- **MMIO**: devices and memory share **one address space**
+  - the processor reads a device register with a **load**
+  - and writes it with a **store**
+- An I/O device is a **set of registers**
+  - each register has an address
+  - each register has a function: data, control, status
+- The **interconnect** decides from the address who answers
+:::
+
+::: {.content-visible unless-format="revealjs"}
+How does a program talk to a UART, or switch on a pin? RV32I has no special
+input and output instructions. It has only loads and stores, and the answer
+is the **memory-mapped I/O** (MMIO) scheme. The memories and the I/O devices
+are placed in the same address space. The processor reads a register of a
+device with a load, and writes it with a store, exactly as it accesses a word
+of memory. It does not know the difference. The interconnect looks at the
+address and decides which part of the system answers.
+
+An I/O device is, from the programmer's side, just a set of registers. Each
+register is mapped to its own address, and each one has a function, for
+example data to be sent, a configuration, or a status to be polled. Programming
+a device means reading and writing its registers.
+
+This has a nice consequence for the design. The processor needs nothing
+special for I/O. The load/store unit that we built in the
+[LSU chapter](06e-lsu.qmd) already does everything required. All the work
+of an MMIO scheme is in the interconnect.
+:::
+
+### The address map
+
+::: {.content-visible when-format="revealjs"}
+| Slave | Base | Size |
+|---|---|---|
+| IMEM window | `0x0000_0000` | 64 KiB |
+| DMEM window | `0x1000_0000` | 64 KiB |
+| UART | `0x2000_0000` | 4 KiB |
+| Timer | `0x2000_1000` | 4 KiB |
+| GPIO | `0x2000_2000` | 4 KiB |
+
+- The program starts at `0x0000_0000`, the reset value of the PC
+- Regions are **power-of-two sized** and **aligned**
+- An address outside every region is a **decode error**
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The address map of the HIPV SoC assigns a region of the address space to each
+slave:
+
+| Slave | Base | Size |
+|---|---|---|
+| IMEM window | `0x0000_0000` | 64 KiB |
+| DMEM window | `0x1000_0000` | 64 KiB |
+| UART | `0x2000_0000` | 4 KiB |
+| Timer | `0x2000_1000` | 4 KiB |
+| GPIO | `0x2000_2000` | 4 KiB |
+
+The code starts at address 0, because the PC of the core is reset to
+`0x0000_0000`. The memory is shown through two windows, `IMEM` and `DMEM`,
+which are two slaves of the crossbar but alias the same physical RAM. We
+describe this in the chapter on memory. For now, it is enough to know that a
+program places its data well above its code, because a store to the first
+word of the data window would also overwrite the first instruction.
+
+The three peripherals sit together, each in its own 4 KiB region. The size of
+the region is far more than the few registers that a device has, and this is
+intentional. Regions of equal and generous size keep the decoding simple.
+
+All regions follow one rule: the size is a power of two, and the base is
+aligned to the size. Then the region is exactly the set of addresses that
+share their upper bits. A decoder does not have to check "greater than the
+base and smaller than the end", it only compares the upper bits. We see the
+code of this in a moment.
+:::
+
+### Accessing a device from software
+
+::: {.content-visible when-format="revealjs"}
+```c
+#define REG32(addr)  (*(volatile uint32_t *)(addr))
+#define GPIO_BASE    0x20002000u
+#define GPIO_OUT     REG32(GPIO_BASE + 0x00)
+
+GPIO_OUT = 0xA5;          // a store to 0x2000_2000
+```
+
+```
+lui  x10, 0x20002         # x10 = 0x2000_2000
+addi x5,  x0, 0xA5
+sw   x5,  0(x10)          # the interconnect sends it to the GPIO
+```
+
+- `volatile`: every access **must happen**, in order
+:::
+
+::: {.content-visible unless-format="revealjs"}
+In C, a register is a pointer to a fixed address. The BSP of the SoC defines
+the registers of the devices with a macro:
+
+```c
+#define REG32(addr)  (*(volatile uint32_t *)(addr))
+#define GPIO_BASE    0x20002000u
+#define GPIO_OUT     REG32(GPIO_BASE + 0x00)
+
+GPIO_OUT = 0xA5;          // a store to 0x2000_2000
+```
+
+The assignment compiles to a store, the same as for any variable:
+
+```
+lui  x10, 0x20002         # x10 = 0x2000_2000
+addi x5,  x0, 0xA5
+sw   x5,  0(x10)          # the interconnect sends it to the GPIO
+```
+
+The word `volatile` is essential. A normal variable can be kept in a register,
+and the compiler may remove a store whose value is never read back. A device
+register is different, because the store has an effect on the outside world,
+and the value that a load returns may change by itself. `volatile` tells the
+compiler that every access must really happen, and in the order of the
+program.
+
+Let us follow the `sw`. In the Memory stage, the ALU result `0x2000_2000` is
+the address, and the LSU starts an OBI write transaction on the data port. It
+sets `ObiDWe = 1` and `ObiDBe = 1111`, because `sw` writes a whole word, and
+it puts the data on `ObiDWdata`. Nothing in the request says that the target
+is a device. The interconnect takes the address, finds that it belongs to the
+GPIO region, and sends the request there.
+:::
+
+::: {.callout-note}
+## Comparison with FPRO
+
+The FPRO bus used a 22-bit address that was split in fields. Its MMIO space
+had 64 slots with 32 registers each, and the slot number was decoded from
+the address bits. A read or a write had to finish within one clock cycle.
+
+In the HIPV SoC, the address is the full 32-bit address of the core. A slave
+owns a region, not a slot, and OBI lets it take as many cycles as it needs,
+because it answers with `gnt` and `rvalid` when it is ready. The price is a
+more capable interconnect, which is the subject of the rest of this chapter.
+:::
+
+## The processor
+
+### Two masters
+
+::: {.content-visible when-format="revealjs"}
+- `hipv_core` has **two OBI master ports**
+  - instruction port: the IFU, **read only**
+  - data port: the LSU, reads and writes
+- In the SoC top level:
+  - one instance `core`: `ObiI*` ports (5 signals), `ObiD*` ports (8 signals)
+  - wired to the crossbar with plain `assign`s
+  - `MASTER_D = 0`: data, `MASTER_I = 1`: instruction
+  - the instruction master's `We`, `Be`, `Wdata` are **tied off**
+- Each master has **at most one** transaction outstanding
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The processor is the `hipv_core` module that we built in the previous
+chapters. For the SoC, what matters is its interface: a clock, a reset, and
+two OBI master ports. The **instruction port** belongs to the IFU. It only
+reads, and it fetches an instruction from the address of the PC. The **data
+port** belongs to the LSU. It reads for loads and writes for stores, and it
+uses the full request side of OBI with `we`, `be` and `wdata`.
+
+In `hipv_soc`, the processor is a single instance of `hipv_core`:
+
+```systemverilog
+  hipv_core core(.clk(clk), .reset(reset),
+                 .ObiIReq(ObiIReq), .ObiIGnt(ObiIGnt), .ObiIAddr(ObiIAddr),
+                 .ObiIRvalid(ObiIRvalid), .ObiIRdata(ObiIRdata),
+                 .ObiDReq(ObiDReq), .ObiDGnt(ObiDGnt), .ObiDAddr(ObiDAddr),
+                 .ObiDWe(ObiDWe), .ObiDBe(ObiDBe), .ObiDWdata(ObiDWdata),
+                 .ObiDRvalid(ObiDRvalid), .ObiDRdata(ObiDRdata));
+```
+
+The prefix of a port name tells us which master it belongs to: `ObiI` for
+the instruction port and `ObiD` for the data port. The two ports show the
+difference that we described above. The instruction port has only five
+signals, because a fetch needs no `We`, `Be` or `Wdata`. The data port has
+all eight. Every port is connected to a local signal with the same name, so
+the instance only gives names to the wires of the core. The connection to the
+crossbar is made separately, with plain `assign` statements, and this keeps
+the instance readable and the wiring easy to check line by line.
+
+The crossbar numbers its masters, and the numbers are constants of the SoC
+package: `MASTER_D = 0` for the data port and `MASTER_I = 1` for the
+instruction port. The order is not an accident. The lowest index has the
+highest priority in the default arbitration, so data accesses win over
+instruction fetches. We return to this in the section on arbitration.
+
+For the data port, the wiring is one to one. The request signals of the core
+drive master `MASTER_D` of the crossbar, and the response signals of that
+master drive the core:
+
+```systemverilog
+  assign MReq[MASTER_D]              = ObiDReq;
+  assign MAddr[MASTER_D*32 +: 32]    = ObiDAddr;
+  assign MWe[MASTER_D]               = ObiDWe;
+  assign MBe[MASTER_D*4 +: 4]        = ObiDBe;
+  assign MWdata[MASTER_D*32 +: 32]   = ObiDWdata;
+  assign ObiDGnt                     = MGnt[MASTER_D];
+  assign ObiDRvalid                  = MRvalid[MASTER_D];
+  assign ObiDRdata                   = MRdata[MASTER_D*32 +: 32];
+```
+
+The crossbar has the same ports for both masters, and the instruction master
+does not write. The top level therefore ties off the write side of the
+instruction port:
+
+```systemverilog
+  assign MWe[MASTER_I]             = 1'b0;      // fetch never writes
+  assign MBe[MASTER_I*4 +: 4]      = 4'b1111;
+  assign MWdata[MASTER_I*32 +: 32] = 32'b0;
+```
+
+The expression `[MASTER_I*4 +: 4]` is an indexed part select. It takes 4
+bits that start at bit `MASTER_I*4`. The crossbar ports are *flattened*:
+each signal is one long vector, made of one slice per master
+(@fig-xbar-flatten). Master `m` occupies the bits `[m*32 +: 32]` of the
+address vector, the bits `[m*4 +: 4]` of the byte enables, and bit `m` of the
+request. The data master has index 0, so it sits at the low end of every
+vector, and the instruction master sits right above it. The reason is the
+coding standard of the project, which does not allow arrays of signals as
+module ports. Inside the crossbar, arrays are used freely.
+
+![Flattened master ports of the crossbar. Each signal is one vector with a slice for each master. Master `m` owns the slice `[m*W +: W]`, where `W` is the width of the signal: 32 for the address, 4 for the byte enables, and 1 for the request. The byte enables of the instruction master are tied to `4'b1111`.](../images/blocks/xbar-flatten.svg){#fig-xbar-flatten}
+
+Both masters keep **at most one transaction outstanding**. The IFU and the
+LSU each wait for `rvalid` before they issue a new request. This is a property
+of the processor, and it matters for the interconnect, as we will see when we
+route the responses.
+:::
+
+### What the processor does not have yet
+
+::: {.content-visible when-format="revealjs"}
+- No traps, no interrupts, no CSRs: `ecall`, `ebreak` decode as **nops**
+- `TimerOverflow` is brought out of the SoC, but **nothing uses it** yet
+- No bus error path: a decode error returns **zero**
+:::
+
+::: {.content-visible unless-format="revealjs"}
+HIPV is a simple core, and the SoC reflects it. There are no traps and no
+interrupts. The instructions `ecall` and `ebreak` and the CSR instructions
+are decoded as no-operations. The compare-match output of the timer,
+`TimerOverflow`, is brought to the boundary of the SoC as the future
+machine-timer interrupt, but nothing consumes it yet. There is also no bus
+error path. An access to an address outside every region does not stop the
+core, and the interconnect returns zeros, as we describe below. Each of these
+is a natural extension of the design.
+:::
+
+## The interconnect
+
+### Why a crossbar?
+
+![The crossbar as a matrix. A horizontal wire for each master, a vertical wire for each slave, and a crosspoint at every intersection. Only the filled crosspoints connect a master to a slave. Red marks the active paths. Left: the masters access different slaves, so both are connected at once. Right: both want the DMEM, so the arbiter connects only one.](../images/blocks/xbar-matrix.svg){#fig-xbar-matrix}
+
+::: {.content-visible when-format="revealjs"}
+- A **shared bus**: one transaction at a time, for all masters
+- A **crossbar**: a path from every master to every slave
+  - accesses to **different** slaves run **in parallel**
+  - only accesses to the **same** slave are serialized
+- Our case: instruction fetch and load/store to **different** slaves
+  - fetch from RAM, store to GPIO: **same cycles**
+- As a **matrix**: masters are rows, slaves are columns
+  - a **crosspoint** connects one master to one slave
+  - at most **one** crosspoint per row and per column
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The core has two masters that work at the same time. The IFU fetches
+instructions continuously, and the LSU accesses data whenever a load or a
+store passes the Memory stage. On a shared bus, one of them would always have
+to wait while the other one uses the bus. A **crossbar** gives every master a
+path to every slave, so an instruction fetch and a load or a store to
+*different* slaves proceed in the same cycles. Only accesses to the *same*
+slave are serialized.
+
+@fig-xbar-matrix shows why the structure is called a crossbar. Draw a wire
+for each master as a row and a wire for each slave as a column. Every
+intersection holds a **crosspoint**, a switch that can connect that master to
+that slave. A shared bus would have a single wire for everybody, so only one
+crosspoint could be on at any time. In the crossbar, any set of crosspoints
+can be on at once, as long as no row and no column has two of them. A master
+can be connected to only one slave at a time, because it has one transaction
+outstanding, and a slave can serve only one master at a time, because it
+handles one access at a time. On the left of the figure, the data master is
+connected to the GPIO and the instruction master to the IMEM, and the two
+transfers run in parallel. On the right, both masters want the DMEM. They
+would need two crosspoints in the same column, so the arbiter connects one,
+and the other waits.
+
+The crosspoints are not separate switches in the hardware. The matrix of the
+figure returns later as signals, in the section on selects, requests, and
+grants: the rows are `SlaveSel[m]`, and the columns are `SlaveReqM[s]`. A
+crosspoint is on when the arbiter of its slave grants its master.
+
+The price is hardware: each slave needs its own selection logic for its
+masters, and each master needs its own decoder. With two masters and five
+slaves, this is small. The crossbar is combinational logic. The path from the
+request of a master to the port of a slave, and the grant and the response on
+the way back, pass through the decoder, the arbiter and the multiplexers
+within the same clock cycle. The crossbar therefore adds no pipeline stage and
+no extra cycle to an access. Only a few registers hold its state: which slaves
+are busy, and which slave owes each master a response.
+:::
+
+### Structure
+
+![Inside `obi_xbar`. Each master has a decoder, and its slave select is distributed to every slave. Each slave has an arbiter that picks one requesting master, and a multiplexer that passes the address phase of the winner. The pending slave registers route the responses back. The dashed lines mark the boundary of `obi_xbar`, between the core on the left and the slaves on the right.](../images/blocks/xbar.svg){#fig-xbar}
+
+::: {.content-visible when-format="revealjs"}
+- **Address phase**
+  - one **decoder** per master: address → one-hot slave select
+  - one **arbiter** per slave: picks one requesting master
+  - one **request mux** per slave: passes the winner's signals
+- **Response phase**
+  - **pending slave registers**, one per master: who owes me an answer?
+- Unmapped address: internal **error responder**
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The crossbar, `obi_xbar`, has the two phases of OBI built into its
+structure (@fig-xbar).
+
+In the **address phase**, each master has a **decoder** that turns the address
+into a one-hot slave select. For each slave, an **arbiter** collects the
+masters that want this slave, and picks one. A **request multiplexer** then
+passes the address, `we`, `be` and `wdata` of the winner to the slave port,
+and the grant goes back to the winner.
+
+In the **response phase**, OBI has no transaction ID, so the crossbar must
+remember where the response will come from. Each master has a pair of
+**pending slave registers** that record which slave owes it an answer.
+
+Besides these, there is an internal **error responder** for the addresses that
+belong to no slave.
+
+Before we look inside these blocks, we need the boundary of the crossbar,
+the interface of `obi_xbar`:
+
+```systemverilog
+module obi_xbar #(parameter NUM_MASTERS = hipv_soc_pkg::NUM_MASTERS,
+                  parameter NUM_SLAVES  = hipv_soc_pkg::NUM_SLAVES) (
+  input  logic                        clk, reset,
+  // master ports (flattened)
+  input  logic [NUM_MASTERS-1:0]      MReq,
+  output logic [NUM_MASTERS-1:0]      MGnt,
+  input  logic [NUM_MASTERS*32-1:0]   MAddr,
+  input  logic [NUM_MASTERS-1:0]      MWe,
+  input  logic [NUM_MASTERS*4-1:0]    MBe,
+  input  logic [NUM_MASTERS*32-1:0]   MWdata,
+  output logic [NUM_MASTERS-1:0]      MRvalid,
+  output logic [NUM_MASTERS*32-1:0]   MRdata,
+  // slave ports (flattened)
+  output logic [NUM_SLAVES-1:0]       SReq,
+  input  logic [NUM_SLAVES-1:0]       SGnt,
+  output logic [NUM_SLAVES*32-1:0]    SAddr,
+  output logic [NUM_SLAVES-1:0]       SWe,
+  output logic [NUM_SLAVES*4-1:0]     SBe,
+  output logic [NUM_SLAVES*32-1:0]    SWdata,
+  input  logic [NUM_SLAVES-1:0]       SRvalid,
+  input  logic [NUM_SLAVES*32-1:0]    SRdata);
+```
+
+The ports come in two groups, and each group carries the eight OBI signals
+that we know from the previous chapter. The prefix `M` marks the side of the
+masters, and the prefix `S` marks the side of the slaves. The two groups are
+mirror images of each other. Toward the masters, the crossbar behaves as a
+slave: `req`, `addr`, `we`, `be` and `wdata` are inputs, and `gnt`, `rvalid`
+and `rdata` are outputs. Toward the slaves, the crossbar behaves as a master,
+so every direction is reversed. This is what makes the crossbar invisible to
+both sides. The core sees an ordinary OBI slave, each slave sees an ordinary
+OBI master, and neither of them needs to know that other masters and slaves
+exist.
+
+Both groups are flattened in the same way as the master ports in
+@fig-xbar-flatten. Slave `s` occupies bit `s` of `SReq`, the bits
+`[s*32 +: 32]` of `SAddr`, and so on. The width of every vector follows from
+two parameters, `NUM_MASTERS` and `NUM_SLAVES`, whose defaults come from
+`hipv_soc_pkg`. There is no parameter for the arbitration policy. The
+crossbar always uses the fixed priority that we describe in the section on
+arbitration.
+
+Most of the crossbar is combinational, but it still has `clk` and `reset`,
+because of the few registers that we mentioned above: the busy flags of the
+slaves and the pending slave registers of the masters.
+
+In `hipv_soc`, the crossbar is instantiated with the constants of the package,
+and all its ports are connected by name to the flattened vectors of the top
+level:
+
+```systemverilog
+  obi_xbar #(.NUM_MASTERS(NUM_MASTERS), .NUM_SLAVES(NUM_SLAVES)) xbar(
+    .clk(clk), .reset(reset),
+    .MReq(MReq), .MGnt(MGnt), .MAddr(MAddr), .MWe(MWe), .MBe(MBe),
+    .MWdata(MWdata), .MRvalid(MRvalid), .MRdata(MRdata),
+    .SReq(SReq), .SGnt(SGnt), .SAddr(SAddr), .SWe(SWe), .SBe(SBe),
+    .SWdata(SWdata), .SRvalid(SRvalid), .SRdata(SRdata));
+```
+
+The `M` vectors are the ones that we filled from the ports of the core in the
+previous section. The top level slices the `S` vectors in the same way and
+connects them to the memory and the peripherals, which the following
+chapters describe.
+:::
+
+### Address decoding
+
+::: {.content-visible when-format="revealjs"}
+```systemverilog
+  localparam int unsigned MEM_LSB    = 16;  // 64 KiB: compare Addr[31:16]
+  localparam int unsigned PERIPH_LSB = 12;  // 4 KiB:  compare Addr[31:12]
+
+  always_comb begin
+    SlaveSel = '0;
+    SlaveSel[SLAVE_IMEM]  = (Addr[31:MEM_LSB]    == IMEM_BASE[31:MEM_LSB]);
+    ...
+    SlaveSel[SLAVE_GPIO]  = (Addr[31:PERIPH_LSB] == GPIO_BASE[31:PERIPH_LSB]);
+  end
+
+  assign DecErr = ~|SlaveSel;
+```
+
+- `obi_decoder`: `Addr` in, one-hot `SlaveSel` and `DecErr` out, **no clock**
+- Compare only the **top bits**: the low bits are the **offset** inside the region
+- One comparator per region
+- `0x2000_2008`: `Addr[31:12] = 0x20002 = GPIO_BASE[31:12]`: GPIO
+- An elaboration-time `$error` checks that **size** and **width** agree
+- One `obi_decoder` **per master**: a `generate for` over `m` in `obi_xbar`
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The decoder, `obi_decoder`, is purely combinational, and its interface is
+small:
+
+```systemverilog
+module obi_decoder
+  import hipv_soc_pkg::*;
+  (input  logic [31:0]           Addr,
+   output logic [NUM_SLAVES-1:0] SlaveSel,
+   output logic                  DecErr);
+```
+
+The decoder has one input, the 32-bit address of one master, and two
+outputs. `SlaveSel` has one bit for each slave, and the bit of the slave that
+owns the address is 1. `DecErr` is 1 when the address belongs to no slave.
+There is no clock and no reset, because the decoder only looks at the address
+in the current cycle and remembers nothing. It also does not see `req`. It
+decodes whatever is on the address lines, and the crossbar combines the result
+with the request of the master later.
+
+The package is imported in the module header, between the name and the port
+list, and not inside the body. The reason is the width of `SlaveSel`, which is
+`NUM_SLAVES` from `hipv_soc_pkg`. An import inside the body would come too
+late, because the ports are declared before it. With the import in the
+header, adding a slave to the package widens `SlaveSel` automatically.
+
+Inside, a region is a block of addresses that share their upper bits, so the
+decoder compares only the upper bits of the address with the same bits of the
+base:
+
+```systemverilog
+  localparam int unsigned MEM_LSB    = 16;  // memories are 64 KiB: compare Addr[31:16]
+  localparam int unsigned PERIPH_LSB = 12;  // peripherals are 4 KiB: compare Addr[31:12]
+
+  always_comb begin
+    SlaveSel = '0;
+    SlaveSel[SLAVE_IMEM]  = (Addr[31:MEM_LSB]    == IMEM_BASE[31:MEM_LSB]);
+    SlaveSel[SLAVE_DMEM]  = (Addr[31:MEM_LSB]    == DMEM_BASE[31:MEM_LSB]);
+    SlaveSel[SLAVE_UART]  = (Addr[31:PERIPH_LSB] == UART_BASE[31:PERIPH_LSB]);
+    SlaveSel[SLAVE_TIMER] = (Addr[31:PERIPH_LSB] == TIMER_BASE[31:PERIPH_LSB]);
+    SlaveSel[SLAVE_GPIO]  = (Addr[31:PERIPH_LSB] == GPIO_BASE[31:PERIPH_LSB]);
+  end
+
+  assign DecErr = ~|SlaveSel;
+```
+
+The architecture is one equality comparator for each region, and one NOR gate.
+Each line of the `always_comb` block is a comparator, and its result is one
+bit of `SlaveSel`. The index of the bit is the slave index from the package,
+such as `SLAVE_GPIO = 4`. `DecErr` is the NOR of all the selects: it is 1
+exactly when no comparator matched.
+
+The two constants say how many address bits are *not* compared. A 64 KiB
+memory has 2^16 byte addresses, so its lowest 16 bits are the **offset** inside
+the region, and the decoder compares `Addr[31:16]`. A 4 KiB peripheral has a
+12-bit offset, so the decoder compares `Addr[31:12]`. The name `LSB` is the
+index of the lowest bit that is compared. The offset bits are not decoded at
+all. The slave receives the full address and uses the offset to choose one of
+its own registers or words.
+
+This works only because the regions are power-of-two sized and aligned to
+their size. Only then is a region exactly the set of addresses with the same
+upper bits, and one equality comparator for each region is enough. A range
+check would need two comparisons, a greater-than and a less-than. Because the
+regions do not overlap, at most one comparator matches, so at most one select
+is 1. This is the **one-hot** property that the rest of the crossbar relies
+on.
+
+The widths in the decoder and the sizes in the package describe the same
+fact twice, and if somebody changes one and forgets the other, the decoder
+would silently select the wrong addresses. The decoder therefore checks them
+when the design is built:
+
+```systemverilog
+  if (IMEM_SIZE != 32'd1 << MEM_LSB || DMEM_SIZE != 32'd1 << MEM_LSB) begin : gen_check_mem
+    $error("memory region size does not match MEM_LSB");
+  end
+```
+
+This is a `generate if`, which we met in the [chapter on SystemVerilog
+design](05-sv-design.qmd). Its condition is made of constants, so the tool
+evaluates it during elaboration, and no hardware is created. If the condition
+is true, the tool stops with the message. A similar check covers the three
+peripherals and `PERIPH_LSB`.
+
+The address map lives in one place, the package `hipv_soc_pkg`, together with
+the indices of the masters and slaves. The decoder and the crossbar take the
+number of slaves from there, so adding a slave to the package resizes them
+automatically. Adding a slave also needs one more comparator line in the
+`always_comb` block of the decoder.
+
+Now we follow a few addresses through the decoder. Take the address
+`0x2000_2008`. Its bits 31:12 are `0x20002`. For the GPIO,
+`GPIO_BASE[31:12]` is also `0x20002`, so the select of the GPIO is 1. For the
+UART, `UART_BASE[31:12]` is `0x20000`, which does not match, and the same
+holds for the timer. The memory comparators look at bits 31:16, which are
+`0x2000`, and neither `0x0000` nor `0x1000` matches. Only bit 4 of `SlaveSel`
+is set. The low 12 bits, `0x008`, are the offset, and the GPIO uses them to
+pick one of its registers.
+
+The table lists more cases. `SlaveSel` is written with the GPIO on the left
+and the IMEM on the right, in the order of the slave indices:
+
+| `Addr` | Compared bits | Match | `SlaveSel` | `DecErr` |
+|---|---|---|---|---|
+| `0x0000_0040` | `Addr[31:16] = 0x0000` | IMEM | `5'b00001` | 0 |
+| `0x1000_0010` | `Addr[31:16] = 0x1000` | DMEM | `5'b00010` | 0 |
+| `0x2000_0004` | `Addr[31:12] = 0x20000` | UART | `5'b00100` | 0 |
+| `0x2000_2008` | `Addr[31:12] = 0x20002` | GPIO | `5'b10000` | 0 |
+| `0x0001_0000` | `Addr[31:16] = 0x0001` | none | `5'b00000` | 1 |
+| `0x3000_0000` | `Addr[31:16] = 0x3000` | none | `5'b00000` | 1 |
+
+The first row is a typical instruction fetch, and the second one a load from
+the data window. The fifth row is the first address after the IMEM window.
+Its bits 31:16 are `0x0001`, not `0x0000`, so it is outside the 64 KiB region,
+even though it is only one byte past the end. The last row is an address far
+from every region. In both cases all selects are 0, and `DecErr` tells the
+crossbar to answer the access itself, as we describe in the section on
+unmapped addresses.
+
+The last piece is how the decoders get into the crossbar. There is one
+`obi_decoder` for each master.
+
+First, the crossbar needs signals to receive the outputs of the decoders. It
+declares them at the top of its body:
+
+```systemverilog
+  logic [NUM_SLAVES-1:0]   SlaveSel[NUM_MASTERS];   // one-hot, per master
+  logic [NUM_MASTERS-1:0]  DecErr;
+```
+
+`SlaveSel` is an array with one element for each master, and each element is
+a `NUM_SLAVES`-bit vector, the one-hot output of that master's decoder. In
+the SoC it has two elements of five bits. `SlaveSel[m]` is the whole select of
+master `m`, and `SlaveSel[m][s]` is the single bit that says whether master
+`m` wants slave `s`. `DecErr` needs only one bit for each master, so it is an
+ordinary vector, and bit `m` belongs to master `m`. These are internal
+signals, not ports, so the coding standard allows the array here.
+
+The most direct way to build the decoders is to write one instance for each
+master by hand:
+
+```systemverilog
+  obi_decoder dec0(.Addr(MAddr[0*32 +: 32]), .SlaveSel(SlaveSel[0]),
+                   .DecErr(DecErr[0]));   // master D
+  obi_decoder dec1(.Addr(MAddr[1*32 +: 32]), .SlaveSel(SlaveSel[1]),
+                   .DecErr(DecErr[1]));   // master I
+```
+
+Each instance does the same thing for its own master. It cuts the slice of
+the master out of the flattened address vector, with the part select from
+@fig-xbar-flatten, and drives its own element of `SlaveSel` and its own bit
+of `DecErr`. This is where the flattened ports turn back into arrays, which
+the crossbar uses freely inside.
+
+The two lines differ only in the index, and this is the weakness of the
+hand-written version. It fixes the number of masters in the code. A third
+master would need a third line, and if somebody changes `NUM_MASTERS` in the
+package and forgets the decoders, the third master has no decoder at all. The
+crossbar therefore replaces the hand-written lines with a `generate for`
+loop, the construct that we met in the [chapter on SystemVerilog
+design](05-sv-design.qmd):
+
+```systemverilog
+  genvar m, s;
+  generate
+    for (m = 0; m < NUM_MASTERS; m++) begin : gen_decode
+      obi_decoder dec(.Addr(MAddr[m*32 +: 32]), .SlaveSel(SlaveSel[m]),
+                      .DecErr(DecErr[m]));
+    end
+  endgenerate
+```
+
+The body of the loop is one instance, with the index replaced by the loop
+variable `m`. The loop runs at elaboration, not in time, and the tool copies
+the body once for every value of `m`. With `NUM_MASTERS = 2`, the result is
+exactly the same hardware as the two hand-written instances. The bound of the
+loop is the parameter `NUM_MASTERS`, whose default comes from `hipv_soc_pkg`,
+so the number of decoders now always follows the number of masters.
+
+The copies get their names from the label: `gen_decode[0].dec` and
+`gen_decode[1].dec` take the place of `dec0` and `dec1`, and these are the
+names that we find in the waveform viewer. The same `genvar` line also
+declares `s`, the loop variable of the second generate loop, which builds the
+arbiter of every slave.
+
+@fig-xbar-gen-decode shows the result of the elaboration for the example of
+the previous table. The data master stores to `0x2000_2008`, so its copy sets
+the GPIO bit of `SlaveSel[0]`. The instruction master fetches from
+`0x0000_0040`, so its copy sets the IMEM bit of `SlaveSel[1]`. Both addresses
+are mapped, and both bits of `DecErr` are 0.
+
+![The decoders of `obi_xbar` after elaboration. The `generate for` loop with the label `gen_decode` creates one `obi_decoder` for each master. Each copy takes the slice of master `m` from the flattened `MAddr` and drives element `m` of `SlaveSel` and bit `m` of `DecErr`. Here the data master stores to the GPIO and the instruction master fetches from the IMEM.](../images/blocks/xbar-gen-decode.svg){#fig-xbar-gen-decode}
+:::
+
+### Arbitration
+
+::: {.content-visible when-format="revealjs"}
+![Arbitration schemes on the same requests](../images/blocks/arb-schemes.svg){#fig-arb-schemes-slide}
+
+- **Arbitration**: many requesters, one resource, at most **one grant** per cycle
+- Schemes: **fixed priority**, **round robin**, **weighted** round robin, **time division**
+- Trade-off: **fairness** and predictable wait vs. **hardware cost**
+
+- Decoder: which **slave** a master accesses
+- Arbiter: the other way around, which **master** accesses a slave
+- Two masters may want the **same slave** in the same cycle
+
+**Interface**
+
+```systemverilog
+module obi_arbiter #(parameter NUM_MASTERS = 2) (
+  input  logic [NUM_MASTERS-1:0] Req,
+  output logic [NUM_MASTERS-1:0] Grant);
+```
+
+- `Req[i]`: master `i` asks for **this** slave
+- `Grant`: **one-hot** winner, all zeros when nobody asks
+- No clock, no reset: fixed priority needs **no state**
+- One arbiter **per slave**, fed by the crossbar:
+
+```systemverilog
+  SlaveReqM[s][i] = MReq[i] & SlaveSel[i][s] & ~DecErr[i];
+  obi_arbiter #(.NUM_MASTERS(NUM_MASTERS))
+    arb(.Req(SlaveReqM[s]), .Grant(GrantM[s]));
+```
+
+**Architecture**
+
+- **Fixed priority**: the **lowest index** wins, `MASTER_D = 0`, so data beats fetch
+
+```systemverilog
+  always_comb begin
+    Grant = '0;
+    for (int i = NUM_MASTERS - 1; i >= 0; i--)
+      if (Req[i]) begin
+        Grant    = '0;
+        Grant[i] = 1'b1;
+      end
+  end
+```
+
+- `Grant = '0`: nobody requests, **nobody** is granted
+- The loop runs **downwards**: the **lowest** index is visited last and
+  **overwrites** the others
+- `Req = 3'b110` gives `Grant = 3'b010`: master 1 wins
+- Not a program: synthesized as a **priority encoder**, no state
+
+![The fixed-priority arbiter of HIPV, drawn for three masters as the priority encoder that it synthesizes to. Master `i` is granted when it requests and no master with a lower index requests. The arbiter has no clock and no state. Here `Req = 3'b110` gives `Grant = 3'b010`.](../images/blocks/arbiter.svg){#fig-arbiter-slide}
+
+![Fixed priority vs. round robin](../images/waves/arb_policies.svg){#fig-arb-policies-slide}
+
+- Fixed priority can **starve** the others, round robin **rotates**
+- Fine here: the LSU issues **at most one** transaction per instruction
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The decoder chooses which slave a master accesses. The arbiter works the
+other way around: it chooses which master accesses a slave. The decoders work
+independently, one for each master, so both masters may select the same slave
+in the same cycle, and then somebody has to choose.
+
+Arbitration is a general problem. It appears wherever several requesters
+share one resource: masters on a bus, processor cores on a shared cache, or
+packets that leave a network router through the same output port.
+@fig-arb-concept shows the common structure. Every requester raises a request
+line. The arbiter looks at all the requests in the same cycle and raises at
+most one grant line, so the grant vector is one-hot, or zero when nobody asks.
+The winner uses the resource, and the requesters that lost keep their
+requests up and try again in the next cycle.
+
+![Arbitration in general. Several requesters share one resource. Each raises a request, and the arbiter raises at most one grant in a cycle. Only the request of the winner reaches the resource. Here masters 1 and 2 request, and master 1 is granted.](../images/blocks/arb-concept.svg){#fig-arb-concept}
+
+The arbiters differ in their **policy**, the rule that picks the winner. A good
+policy is *fair*, so that no requester waits forever. It gives a *short and
+predictable wait* to the requesters that need one. And it is *cheap* enough to
+decide within one clock cycle. These goals pull against each other, and
+@fig-arb-schemes compares four common schemes on the same requests: masters 1
+and 2 request, and master 0 is idle.
+
+- **Fixed priority.** The masters have a fixed order, and the requesting
+  master with the highest priority wins. In HIPV this is the lowest index, so
+  master 1 wins. It needs no state and is the cheapest scheme, but a master
+  with high priority that requests all the time *starves* the others.
+- **Round robin.** The priority rotates. A pointer `Ptr` marks the master
+  that comes first in this round, the search starts there and wraps around,
+  and after a grant the pointer moves past the winner. With the pointer at
+  master 2, master 2 wins, and the pointer wraps around to master 0. Every requester
+  waits at most for the turns of the others, so nobody starves. The price is a
+  register for the pointer.
+- **Weighted round robin.** Like round robin, but a master can own several
+  turns in one round. Master 0 owns two of the four turns, so it gets half of
+  the bandwidth when it needs it. While it is idle, its turns are skipped, and
+  master 1 wins. This suits a requester that needs more bandwidth than the
+  others, such as a DMA engine or a display controller. The price is a counter
+  for the turns.
+- **Time division (TDMA).** Time is cut into slots, and every slot has a fixed
+  owner, whether the owner requests or not. The current slot belongs to
+  master 0, which is idle, so the slot is wasted while masters 1 and 2 wait.
+  In exchange, every master knows exactly when its slot comes, which makes the
+  wait predictable. Real-time systems use it for this reason.
+
+![Four arbitration schemes on the same requests: masters 1 and 2 request, master 0 is idle (dashed), and the winner is red. Fixed priority grants master 1. Round robin starts its search at the pointer and grants master 2. Weighted round robin gives master 0 two turns per round, but skips them while master 0 is idle, and grants master 1. Time division gives the current slot to master 0 no matter what, so the slot is wasted.](../images/blocks/arb-schemes.svg){#fig-arb-schemes}
+
+::: {.callout-note}
+## Arbitration at a road intersection
+
+An intersection is an arbiter that everybody has used. The crossing in the
+middle is the **shared resource**, and only one direction may use it at a
+time, or the cars collide. The cars that arrive from each road are the
+**requesters**: a car waiting at the line is a raised request. The traffic
+rules are the **policy**, and the car that drives into the crossing holds the
+**grant**. The cars that wait keep their requests up and try again, just like
+the masters of the crossbar.
+
+The four schemes from @fig-arb-schemes are four kinds of intersection:
+
+- **Fixed priority** is a main road with a *yield* sign on the side road. A
+  car on the main road always goes first. At rush hour the main road is never
+  empty, and the side road waits forever. This is starvation.
+- **Round robin** is a four-way stop. The drivers take turns, one from each
+  road, so nobody waits for more than one car from every other road.
+- **Weighted round robin** is a four-way stop where the busy main road may
+  send two cars for every car from the side road. If the main road is empty,
+  the side road does not wait for it.
+- **Time division** is a traffic light on a fixed timer. Each road gets green
+  for a fixed time, so a driver knows the longest possible wait. But the light
+  also turns green for an empty road, and the cars on the other roads wait at
+  red while nobody uses the crossing.
+
+The analogy has one limit. A driver decides in seconds, while the arbiter of
+the crossbar must decide within one clock cycle. This is why hardware prefers
+the simple policies, and why HIPV uses the simplest one.
+:::
+
+Other schemes exist as well, such as first come, first served, or least
+recently used. Each of them replaces only the logic that picks the winner. The
+rest of the crossbar, the request vectors and the grants, stays the same.
+
+#### The interface of the arbiter
+
+HIPV uses the simplest of these schemes, fixed priority, in a module called
+`obi_arbiter`. Before we look inside it, we look at what it connects to. The
+interface follows directly from @fig-arb-concept: a request vector goes in,
+and a grant vector comes out.
+
+```systemverilog
+module obi_arbiter #(parameter NUM_MASTERS = 2) (
+  input  logic [NUM_MASTERS-1:0] Req,
+  output logic [NUM_MASTERS-1:0] Grant);
+```
+
+| Port | Direction | Width | Meaning |
+|---|---|---|---|
+| `NUM_MASTERS` | parameter | | number of requesters, 2 in the SoC |
+| `Req` | input | `NUM_MASTERS` | bit `i` is set when master `i` asks for this slave |
+| `Grant` | output | `NUM_MASTERS` | one-hot, bit `i` is set when master `i` wins, all zeros when `Req` is zero |
+
+The interface has no clock and no reset. Fixed priority needs no state, so
+the arbiter is a purely combinational block, and the grant follows the
+requests in the same cycle. A stateful policy such as round robin would add a
+clock, a reset, and an input that tells the arbiter when a grant was really
+taken, so that it knows when to move its pointer. `Req` and `Grant` would
+stay the same.
+
+
+#### The architecture of the arbiter
+
+Inside, the arbiter is a single `always_comb` block. It implements **fixed
+priority**: the requesting master with the lowest index always wins.
+
+```systemverilog
+  // scan from the highest index down so the lowest set bit wins last
+  always_comb begin
+    Grant = '0;
+    for (int i = NUM_MASTERS - 1; i >= 0; i--)
+      if (Req[i]) begin
+        Grant    = '0;
+        Grant[i] = 1'b1;
+      end
+  end
+```
+
+The block starts with the default `Grant = '0`, so an empty request vector
+gives an empty grant. Then the loop visits the masters from the highest index
+down to 0. Every time it finds a set bit `Req[i]`, it first clears `Grant`,
+and then sets only bit `i`. The clearing matters, because an earlier
+iteration, for a higher index, may already have set another bit. The loop goes
+downwards on purpose. The visit of the lowest index comes last, so its
+assignment overwrites all the earlier ones, and the lowest set bit wins.
+
+Three requests show the behavior, with three masters:
+
+| `Req` | Visits | Result `Grant` | Winner |
+|---|---|---|---|
+| `3'b000` | no bit is set | `3'b000` | nobody |
+| `3'b110` | `i = 2` sets `Grant = 100`, `i = 1` sets `Grant = 010`, `i = 0` does nothing | `3'b010` | master 1 |
+| `3'b111` | `i = 2`, `i = 1` and `i = 0` all assign, the last one stays | `3'b001` | master 0 |
+
+In the SoC, with two masters, `2'b11` gives `2'b01`: the data master, which
+has index 0, wins over the instruction master. Because `MASTER_D` is index 0,
+the order of the indices in the package is the priority.
+
+The loop does not run in time. The block describes combinational logic, and
+the synthesis tool unrolls the loop, since `NUM_MASTERS` is a constant. The
+result is a chain of multiplexers, in which a request of a lower index
+overrides the choice of all the higher ones. This is a **priority encoder**,
+written as a loop so that it works for any number of masters.
+@fig-arbiter draws the result for three masters. `Grant[0]` is `Req[0]`
+itself, because master 0 always wins when it asks. Every other grant is an
+AND gate: master `i` wins when it requests and none of the masters below it
+requests, so the requests of the lower indices enter the gate inverted.
+
+![The fixed-priority arbiter of HIPV, drawn for three masters as the priority encoder that it synthesizes to. Master `i` is granted when it requests and no master with a lower index requests. The arbiter has no clock and no state. Here `Req = 3'b110` gives `Grant = 3'b010`.](../images/blocks/arbiter.svg){#fig-arbiter}
+
+The price of fixed priority is **starvation**. If the master with the lowest
+index requests all the time, the others never get the slave. In @fig-arb-policies
+master 0 and master 1 both request from cycle 2 on, and master 2 requests in
+cycles 6 to 9. Under fixed priority, master 0 is granted in every cycle, and
+masters 1 and 2 never get the slave. In this SoC it is not a practical
+problem, because the LSU issues at most one transaction per instruction, so
+the fetch always finds gaps.
+
+![The same requests under fixed priority, which HIPV uses, and under round robin, for an arbiter with three masters whose slave accepts one request per cycle. Fixed priority grants master 0 forever. Round robin shares the slave, and gives master 2 a turn as soon as it asks.](../images/waves/arb_policies.svg){#fig-arb-policies}
+
+Round robin, from @fig-arb-schemes, is the usual cure, and the lower rows of
+@fig-arb-policies show what it changes over many cycles. It is not part of
+the SoC, but it shows what fixed priority gives up. The round robin arbiter keeps a pointer
+`Ptr` to the master that has priority in this round. It first masks out the
+masters below the pointer and finds the lowest set bit of what is left. If no
+master at or above the pointer is requesting, it wraps around and takes the
+lowest set bit of the whole request vector. When a grant is really taken, the
+pointer moves past the master that was served. In the figure the grants
+alternate between masters 0 and 1, master 2 is served as soon as it asks in
+cycle 6, and when it stops requesting, the arbiter goes back to masters 0 and
+1. The price is a register for the pointer and an update signal for each slave.
+The figure shows the arbiter alone, with a slave that
+accepts one request per cycle. In the SoC, the busy flag of the slave, which
+we meet in the next section, also spaces the grants out in time, but the order
+of the grants is the same.
+
+:::
+
+### Arbiters and request multiplexing
+
+![One copy of the per-slave generate loop, `gen_slave[s]`, for the DMEM. The request vector feeds the arbiter `gen_slave[s].arb`. The grant selects the address phase of the winner in the request multiplexer. The request of the slave is the OR of its request vector, blocked while `SlaveBusy[s]` is set. Here both masters want the DMEM, and the arbiter grants the data master.](../images/blocks/xbar-gen-slave.svg){#fig-xbar-gen-slave}
+
+::: {.content-visible when-format="revealjs"}
+- One arbiter **per slave**: `generate for` over `s`, label `gen_slave`
+  - five slaves: `gen_slave[0].arb` ... `gen_slave[4].arb`, all **independent**
+  - outer loop (`genvar s`) **copies hardware**, inner loop (`int i`) builds **bits**
+- **Request mux**: the one-hot `GrantM[s]` selects the winner's address phase
+  - defaults to **zero**: no latch, no stale address on an idle port
+- `SlaveBusy[s]`: no second access to a slave that **owes a response**
+- `MGnt` only when the request **goes out** and the slave **accepts** (`SGnt`)
+:::
+
+::: {.content-visible unless-format="revealjs"}
+So far we have looked at one arbiter in isolation. The crossbar needs one for
+each slave,
+and with it the request vector, the request of the slave, the busy flag, and
+the multiplexer of the address phase. First, it declares the arrays for the
+requests and the grants:
+
+```systemverilog
+  logic [NUM_MASTERS-1:0]  SlaveReqM[NUM_SLAVES];   // requests per slave
+  logic [NUM_MASTERS-1:0]  GrantM[NUM_SLAVES];      // one-hot grant per slave
+```
+
+Both are arrays with one element for each slave, and each element has one bit
+for each master. They are the mirror image of `SlaveSel`, which has one
+element for each master and one bit for each slave.
+
+Then a second `generate for` loop, this time over the slaves, builds
+everything that belongs to one slave. It uses the `genvar s` that was
+declared together with `m`. The first half of the body places the arbiter:
+
+```systemverilog
+  generate
+    for (s = 0; s < NUM_SLAVES; s++) begin : gen_slave
+      // which masters are asking for this slave
+      always_comb begin
+        SlaveReqM[s] = '0;
+        for (int i = 0; i < NUM_MASTERS; i++)
+          SlaveReqM[s][i] = MReq[i] & SlaveSel[i][s] & ~DecErr[i];
+      end
+
+      obi_arbiter #(.NUM_MASTERS(NUM_MASTERS))
+        arb(.Req(SlaveReqM[s]), .Grant(GrantM[s]));
+
+      // a busy slave owes a response and must not be given a new access
+      assign SReq[s] = |SlaveReqM[s] & ~SlaveBusy[s];
+
+      always_ff @(posedge clk)
+        if (reset) SlaveBusy[s] <= 1'b0;
+        else if (SReq[s] & SGnt[s]) SlaveBusy[s] <= 1'b1;
+        else if (SRvalid[s]) SlaveBusy[s] <= 1'b0;
+```
+
+The body contains two loops of different kinds. The outer loop, with the
+`genvar s`, is a generate loop: it copies hardware, once for every slave. The
+inner loop, with `int i`, sits inside an `always_comb` block and is an
+ordinary procedural loop: it describes the bits of one vector, one for every
+master. The tool unrolls both, because both bounds are constants, but only the
+outer one creates new instances.
+
+The request of the slave, `SReq[s]`, is the OR of its request vector, with
+one more condition. `SlaveBusy[s]` is a register that the crossbar sets when
+the slave accepts a request, with `SReq` and `SGnt` both 1, and clears when
+the slave answers with `SRvalid`. While it is set, the crossbar does not
+present a second request to the slave. The slaves of this SoC handle one
+access at a time, and this is why two masters that access the same slave are
+serialized.
+
+With five slaves, the loop creates five arbiters, `gen_slave[0].arb` to
+`gen_slave[4].arb`, and five busy flags. Each arbiter sees only the requests
+for its own slave, and it decides independently of the others. This is what
+makes the crossbar a crossbar. When the masters access different slaves, every
+arbiter has at most one request and grants it at once, and the transfers run
+in parallel. Only the arbiter of a slave that both masters want has a real
+decision to make.
+
+The second half of the body is the **request multiplexer**. It passes the
+address phase of the winner to the port of the slave:
+
+```systemverilog
+      // drive the winning master's address phase onto the slave port
+      always_comb begin
+        SAddr[s*32 +: 32]  = '0;
+        SWe[s]             = 1'b0;
+        SBe[s*4 +: 4]      = '0;
+        SWdata[s*32 +: 32] = '0;
+        for (int i = 0; i < NUM_MASTERS; i++)
+          if (GrantM[s][i]) begin
+            SAddr[s*32 +: 32]  = MAddr[i*32 +: 32];
+            SWe[s]             = MWe[i];
+            SBe[s*4 +: 4]      = MBe[i*4 +: 4];
+            SWdata[s*32 +: 32] = MWdata[i*32 +: 32];
+          end
+      end
+    end
+  endgenerate
+```
+
+The block first assigns zeros to the slice of slave `s` in every output
+vector. Then the loop looks at the grant, and the master `i` whose grant bit is
+set copies its `addr`, `we`, `be` and `wdata` to the slave. Because the grant
+is one-hot, at most one `if` is true, and the loop describes a multiplexer
+whose select is the grant. The default zeros have two purposes. They make
+sure that every output gets a value on every path, so the tool infers no
+latch. And when nobody is granted, the slave port shows zeros instead of an
+old address. The part selects work in both directions: `[i*32 +: 32]` picks
+master `i` out of the flattened master vectors, and `[s*32 +: 32]` picks the
+slot of slave `s` in the flattened slave vectors.
+
+@fig-xbar-gen-slave shows one copy of the loop body for the DMEM, in the
+cycle in which both masters want it. The request vector is `2'b11`, the
+arbiter grants the data master with `GrantM[SLAVE_DMEM] = 2'b01`, and the
+multiplexer passes the address phase of the data master to the DMEM port. The
+request of the DMEM goes out, because the slave is not busy.
+
+The last step of the address phase is the grant back to the master. The master
+must see `gnt` in the cycle in which its request was accepted, and this is not
+the same as the decision of the arbiter. The request must also really go out,
+and the slave must accept it:
+
+```systemverilog
+  always_comb begin
+    NormalGnt = '0;
+    for (int i = 0; i < NUM_MASTERS; i++)
+      for (int j = 0; j < NUM_SLAVES; j++)
+        if (GrantM[j][i] & SReq[j] & SGnt[j]) NormalGnt[i] = 1'b1;
+  end
+```
+
+Master `i` gets a grant when some slave `j` has chosen it, the request of that
+slave went out, and the slave answered with `SGnt`. A master selects at most
+one slave, so at most one `j` can match. The final grant of the master adds
+the grant of the error responder for unmapped addresses, `MGnt = NormalGnt |
+ErrGnt`, which we describe at the end of this chapter.
+:::
+
+### Selects, requests, and grants {#sec-xbar-arrays}
+
+![`SlaveSel` and `SlaveReqM` hold the same bits, seen from two sides. `SlaveSel[m]` has a row for each master, with one bit per slave. `SlaveReqM[s]` has a row for each slave, with one bit per master. Here the data master stores to the GPIO and the instruction master fetches from the IMEM.](../images/blocks/xbar-arrays.svg){#fig-xbar-arrays}
+
+::: {.content-visible when-format="revealjs"}
+```systemverilog
+  logic [NUM_SLAVES-1:0]  SlaveSel[NUM_MASTERS];   // one-hot, per master
+  logic [NUM_MASTERS-1:0] SlaveReqM[NUM_SLAVES];   // requests per slave
+  logic [NUM_MASTERS-1:0] GrantM[NUM_SLAVES];      // one-hot grant per slave
+```
+
+| Signal | One per | Bits | Meaning |
+|---|---|---|---|
+| `SlaveSel[m]` | master | one per slave | **where** master `m` wants to go |
+| `SlaveReqM[s]` | slave | one per master | **who** asks slave `s` |
+| `GrantM[s]` | slave | one per master | **who wins** slave `s` |
+
+- `SlaveReqM[s][m] = MReq[m] & SlaveSel[m][s] & ~DecErr[m]`
+- Same bits, **transposed**: from "what does each master want" to "who
+  wants each slave"
+- `GrantM[s]` = arbiter output, drives the **request mux** of slave `s`
+
+![Example: D stores to GPIO, I fetches from IMEM](../images/blocks/xbar-ex1.svg){#fig-xbar-ex1-slide}
+
+![Example: both want the DMEM, the arbiter connects D](../images/blocks/xbar-ex2a.svg){#fig-xbar-ex2a-slide}
+:::
+
+::: {.content-visible unless-format="revealjs"}
+We have now met the three arrays that carry the address phase through the
+crossbar, one at a time. This section puts them side by side and follows them
+through three examples.
+
+| Signal | One per | Bits | Meaning | Produced by |
+|---|---|---|---|---|
+| `SlaveSel[m]` | master | one per slave | **where** master `m` wants to go | decoder of master `m` |
+| `SlaveReqM[s]` | slave | one per master | **who** asks slave `s` | request vector of slave `s` |
+| `GrantM[s]` | slave | one per master | **who wins** slave `s` | arbiter of slave `s` |
+
+`SlaveSel` and `SlaveReqM` hold the same bits, seen from two sides
+(@fig-xbar-arrays). The decoder works per master, because an address belongs
+to one master. The arbiter works per slave, because it chooses between the
+masters that want that slave. The request vector transposes one view into the
+other. On the way, the terms `MReq` and `~DecErr` remove the masters that are
+idle, because the address of an idle master may hold any old value, and the
+masters with an unmapped address, which the error responder serves. A grant,
+finally, is a decision of the arbiter and not yet a transaction. The request
+really goes out only when the slave is not busy.
+
+Three examples show the values. We write each vector with master 0 and slave 0
+on the right.
+
+**Example 1: no contention.** The data master stores to `0x2000_2000`, and the
+instruction master fetches from `0x0000_0040`. Both are valid requests.
+
+| Signal | Value | Reading |
+|---|---|---|
+| `SlaveSel[MASTER_D]` | `5'b10000` | bit 4, the GPIO |
+| `SlaveSel[MASTER_I]` | `5'b00001` | bit 0, the IMEM |
+| `SlaveReqM[SLAVE_GPIO]` | `2'b01` | only the data master asks |
+| `SlaveReqM[SLAVE_IMEM]` | `2'b10` | only the instruction master asks |
+| `SlaveReqM` of the other slaves | `2'b00` | nobody asks |
+| `GrantM[SLAVE_GPIO]` | `2'b01` | the data master wins |
+| `GrantM[SLAVE_IMEM]` | `2'b10` | the instruction master wins |
+
+This is @fig-xbar-arrays. Each slave has exactly one requester, so each
+arbiter has nothing to decide, and both transactions start in the same cycle.
+@fig-xbar-ex1 draws the same cycle as a crossbar, with the signals under
+the slave wires. Both crosspoints are filled, because the grants are 1 and
+the requests go out.
+
+![Example 1 as a crossbar. The data master is connected to the GPIO and the instruction master to the IMEM. Filled crosspoint: connected (`GrantM` and `SReq` are 1). Dashed ring: the master requests the slave but is not connected.](../images/blocks/xbar-ex1.svg){#fig-xbar-ex1}
+
+**Example 2: contention.** Both masters access the DMEM, as in
+@fig-xbar-contention. Both decoders produce the same select, and the requests
+of the slave have two bits set:
+
+| Signal | Value | Reading |
+|---|---|---|
+| `SlaveSel[MASTER_D]`, `SlaveSel[MASTER_I]` | `5'b00010` | both select bit 1, the DMEM |
+| `SlaveReqM[SLAVE_DMEM]` | `2'b11` | both masters ask |
+| `GrantM[SLAVE_DMEM]` in cycle 1 | `2'b01` | fixed priority: the lowest index, the data master |
+| `GrantM[SLAVE_DMEM]` in cycle 2 | `2'b10` | the data master is done, only the instruction master asks |
+
+In cycle 2 the grant already names the instruction master, but `SReq` of the
+DMEM is still 0, because the slave is busy with the first access. The grant
+becomes a transaction in cycle 3. This is the difference between a decision of
+the arbiter and a request that goes out.
+
+@fig-xbar-ex2a and @fig-xbar-ex2b show the two cycles. In cycle 1 the
+instruction master has the dashed ring: it asks for the DMEM, and the arbiter
+has not chosen it. In cycle 2 the data master no longer requests, so its
+row has no crosspoint, although `SlaveSel[MASTER_D]` still holds the decoded
+old address. The mask `MReq` removes it from `SlaveReqM`. The instruction
+master now has the grant, but the ring stays dashed, because `SReq` is 0.
+
+![Example 2, cycle 1. Both masters ask for the DMEM, and the arbiter connects the data master. Filled crosspoint: connected (`GrantM` and `SReq` are 1). Dashed ring: the master requests the slave but is not connected.](../images/blocks/xbar-ex2a.svg){#fig-xbar-ex2a}
+
+![Example 2, cycle 2. The grant names the instruction master, but the DMEM is busy, so nobody is connected. Filled crosspoint: connected (`GrantM` and `SReq` are 1). Dashed ring: the master requests the slave but is not connected.](../images/blocks/xbar-ex2b.svg){#fig-xbar-ex2b}
+
+**Example 3: an unmapped address.** The data master reads `0x8000_0000`.
+
+| Signal | Value | Reading |
+|---|---|---|
+| `SlaveSel[MASTER_D]` | `5'b00000` | no region matches |
+| `DecErr[MASTER_D]` | `1` | the error responder takes over |
+| `SlaveReqM` of every slave | `2'b00` | `~DecErr` removed the request |
+
+No slave sees the request, and no arbiter grants anything.
+
+![Example 3. The address matches no region, so the whole matrix is empty and the error responder answers.](../images/blocks/xbar-ex3.svg){#fig-xbar-ex3}
+:::
+
+### Routing the responses
+
+![One copy of the response generate loop, `gen_response[m]`, for the data master. The pending slave register is loaded with the index of the granted slave, and it selects which slave's `rvalid` and `rdata` reach the master. Here the data master was granted the DMEM, so the response of the DMEM goes to it.](../images/blocks/xbar-gen-response.svg){#fig-xbar-gen-response}
+
+::: {.content-visible when-format="revealjs"}
+- Address phase: master → slave, response phase: slave → master
+- OBI responses have **no ID**: `rvalid` and `rdata` just arrive
+- The crossbar must **remember** who asked whom, per master:
+  - `PendValid[m]`: master `m` is waiting
+  - `PendSlave[m]`: **index** of the slave that owes the answer
+  - loaded on `NormalGnt[m]`, cleared on `MRvalid[m]`
+- One copy per master: `generate for` over `m`, label `gen_response`
+- `MRvalid[m] = PendValid[m] & SRvalid[PendSlave[m]]`
+- `MRdata[m]`: the data of **that** slave, a mux selected by a **register**
+- Works because **one outstanding transaction** per master
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The decoders, the arbiters and the request multiplexers carry the address
+phase from the masters to the slaves. The response phase goes the other way,
+from the slaves back to the masters, and it has a problem of its own. OBI
+separates the two phases, and the response carries no ID. When a slave raises
+`rvalid`, nothing in the response says which master it belongs to, and by
+then the master may already show a new address. The crossbar therefore has to
+remember, at the moment of the grant, which slave owes each master an answer.
+
+It keeps this in two signals for each master:
+
+```systemverilog
+  localparam int unsigned SEL_W = (NUM_SLAVES > 1) ? $clog2(NUM_SLAVES) : 1;
+
+  logic [SEL_W-1:0]        PendSlave[NUM_MASTERS];
+  logic [NUM_MASTERS-1:0]  PendValid;
+```
+
+`PendValid[m]` says that master `m` waits for a response. `PendSlave[m]` says
+which slave owes it. Unlike the one-hot vectors of the address phase,
+`PendSlave` holds the slave as a binary **index**, so it needs only
+`SEL_W = $clog2(NUM_SLAVES)` bits, which is 3 bits for five slaves. The
+condition in the `localparam` keeps the width at least 1 bit, because a
+crossbar with a single slave would otherwise get a zero-width register.
+
+A third `generate for` loop, again over the masters, builds the response path
+of each master:
+
+```systemverilog
+  generate
+    for (m = 0; m < NUM_MASTERS; m++) begin : gen_response
+      always_ff @(posedge clk)
+        if (reset) begin
+          PendValid[m] <= 1'b0;
+          PendSlave[m] <= '0;
+        end else if (NormalGnt[m]) begin
+          PendValid[m] <= 1'b1;
+          for (int j = 0; j < NUM_SLAVES; j++)
+            if (GrantM[j][m] & SReq[j] & SGnt[j]) PendSlave[m] <= SEL_W'(j);
+        end else if (MRvalid[m]) begin
+          PendValid[m] <= 1'b0;
+        end
+
+      assign MRvalid[m] = (PendValid[m] & SRvalid[PendSlave[m]]) | ErrPend[m];
+      assign MRdata[m*32 +: 32] = ErrPend[m] ? 32'b0
+                                             : SRdata[PendSlave[m]*32 +: 32];
+    end
+  endgenerate
+```
+
+The register is loaded in the cycle of the grant. `NormalGnt[m]` is the grant
+that the master sees, and the inner loop finds the slave `j` that produced it,
+with the same condition as `NormalGnt` itself. The loop turns the one-hot
+grant into the binary index `j`, so it works as an encoder. The cast
+`SEL_W'(j)` cuts the integer `j` down to the width of the register. When the
+response arrives, `MRvalid[m]` clears `PendValid[m]`, and the master is free
+for its next transaction.
+
+The two `assign` statements route the response. The expression
+`SRvalid[PendSlave[m]]` selects the valid signal of the slave that master `m`
+is waiting for, and `SRdata[PendSlave[m]*32 +: 32]` selects the data of the
+same slave. Together they form the **response multiplexer** of
+@fig-xbar-gen-response. It is the read data multiplexer from the general bus
+structure of the [previous chapter](07b-soc.qmd), with one difference. Its
+select is not the current address, but a register that was loaded when the
+request was granted. It has to work this way, because the address has long
+since changed when the response arrives. The term `ErrPend[m]` adds the
+response of the error responder, which we describe in the section on unmapped
+addresses.
+
+Take a load of the data master from the DMEM. In the cycle of the grant,
+`NormalGnt[MASTER_D]` is 1 and `GrantM[SLAVE_DMEM]` names the data master, so
+the register stores `PendSlave[MASTER_D] = 1` and sets `PendValid[MASTER_D]`.
+In the next cycle, the DMEM raises `SRvalid[1]`. The multiplexer of the data
+master selects input 1, so `MRvalid[MASTER_D]` rises and the master receives
+the data of the DMEM. At the same time, the multiplexer of the instruction
+master looks at its own register and ignores the DMEM. The same cycle clears
+`PendValid[MASTER_D]`.
+
+This scheme is correct only because each master has at most one transaction
+outstanding. It is the main structural assumption of the interconnect. If we
+added a prefetch buffer with several fetches in flight, `PendSlave` would have
+to become a FIFO for each master, and responses from different slaves would
+have to be put back in order. That is a design step, not a small change.
+:::
+
+### Two masters, one slave
+
+![Both masters read the DMEM window in the same cycle. The crossbar grants the data master first and the instruction master two cycles later, and routes each response to the master that asked.](../images/waves/xbar_contention.svg){#fig-xbar-contention}
+
+::: {.content-visible when-format="revealjs"}
+- Cycle 1: both request the DMEM, the arbiter grants **D**
+- Cycle 2: DMEM answers D, `SlaveBusy` **blocks** I
+- Cycle 3: busy is clear, the arbiter grants **I**
+- Cycle 4: DMEM answers I
+- Two accesses to the same slave: **4 cycles**
+- Different slaves: both done after **2 cycles**
+:::
+
+::: {.content-visible unless-format="revealjs"}
+@fig-xbar-contention puts the three mechanisms together. Both masters read
+the DMEM slave, and every slave in this trace answers in one cycle.
+
+1. **Cycle 1.** Both masters request, and both decoders select the DMEM. The
+   arbiter picks the data master, because of its higher priority. Its request
+   goes to the slave, which grants it. The instruction master keeps waiting
+   with `MReq` high and no grant.
+2. **Cycle 2.** The slave answers with `SRvalid`. The pending slave register
+   of the data master says that the DMEM owes it a response, so `MRvalid` of
+   the data master rises. Meanwhile `SlaveBusy` is set, which blocks the
+   request of the instruction master.
+3. **Cycle 3.** The slave has answered, `SlaveBusy` is clear, and the arbiter
+   grants the instruction master.
+4. **Cycle 4.** The slave answers the second access, and the response goes to
+   the instruction master.
+
+Two accesses to the same slave took four cycles, two for each. If the masters
+had targeted different slaves, both transactions would have started in
+cycle 1 and both would have been answered in cycle 2, which is the
+concurrency that we wanted from the crossbar.
+:::
+
+### Unmapped addresses
+
+::: {.content-visible when-format="revealjs"}
+- An address outside every region: `DecErr = 1`
+- The **error responder** grants at once and answers one cycle later
+  with `rvalid` and **zero** data
+- The access **never reaches a slave**
+- The bus cannot **hang** on a stray address
+:::
+
+::: {.content-visible unless-format="revealjs"}
+What happens when a program accesses an address that belongs to no slave? A
+bus that waits for a slave that does not exist would hang, and a hung
+simulation is much harder to diagnose than a wrong value. The crossbar
+therefore has an internal **error responder**. When `DecErr` is 1 for a
+requesting master, the crossbar grants the request immediately, without
+involving any slave, and one cycle later it delivers `rvalid` with zero read
+data. The master cannot tell this from a real grant and a real response, only
+the value is zero. The bus never hangs, and a stray load returns zero.
+
+The error responder is only three lines and one register:
+
+```systemverilog
+  // unmapped address: grant at once, respond next cycle
+  assign ErrGnt = MReq & DecErr & ~ErrPend;
+  assign MGnt   = NormalGnt | ErrGnt;
+
+  always_ff @(posedge clk)
+    if (reset) ErrPend <= '0;
+    else ErrPend <= ErrGnt;
+```
+
+`ErrGnt[m]` grants master `m` when it requests an unmapped address. The
+register `ErrPend[m]` remembers this for one cycle, and in that next cycle it
+produces the response. We have already seen where it enters: `MRvalid[m]`
+contains the term `| ErrPend[m]`, and `MRdata` is forced to zero while
+`ErrPend[m]` is set. The term `~ErrPend` in the grant keeps the master from
+being granted again while it still waits for this response, which keeps the
+rule of one outstanding transaction.
+
+OBI has an `err` signal for this purpose, and a natural extension is to route
+it to the core and to turn it into a load/store fault. As we said above, the
+processor has no traps yet, so for now the zero is all that the program sees.
+:::
+
+## Summary
+
+::: {.content-visible when-format="revealjs"}
+- **HIPV SoC**: core + crossbar + memory + UART, timer, GPIO
+  - in the spirit of **FPRO**, with our own core and **OBI**
+- **MMIO**: one address space, devices are sets of registers, accessed
+  with `lw` and `sw`
+- **Processor**: two OBI masters, data (index 0) and instruction (index 1)
+- **Crossbar**
+  - **decoder** per master: upper address bits, one-hot, `DecErr`
+  - **arbiter** per slave: fixed priority, lowest index wins
+  - **request mux** per slave: passes the winner's address phase
+  - **pending slave registers**: route each response to its master
+  - built with `generate for` loops, sized by `hipv_soc_pkg`
+  - **error responder**: no hang on unmapped addresses
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The HIPV SoC joins the HIPV core with a crossbar, one RAM and three
+peripherals. It follows the idea of the FPRO platform, a small and readable
+SoC, but with our own processor and the OBI protocol.
+
+The SoC uses memory-mapped I/O. Memories and devices share one address space,
+a device is a set of registers, and the program reaches them with ordinary
+loads and stores. The processor needs no special support, and all the work is
+done by the interconnect, which decides from the address who answers.
+
+The processor has two OBI masters, the LSU on the data port and the IFU on
+the instruction port. The crossbar connects them to five slaves. A decoder
+for each master matches the upper bits of the address against the regions of
+the address map. An arbiter for each slave chooses between the masters that
+want it, with fixed priority, and a request multiplexer passes the address
+phase of the winner to the slave. Pending slave registers remember where each
+response must go, because OBI responses carry no ID, and an error responder
+answers the addresses that belong to no slave, so the bus cannot hang. All of
+this hardware is built by `generate for` loops whose bounds come from
+`hipv_soc_pkg`, so the crossbar grows with the address map.
+
+In the next chapters we describe the slaves behind the crossbar, starting
+with the memory.
+:::

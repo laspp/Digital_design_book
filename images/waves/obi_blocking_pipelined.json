@@ -1,0 +1,51 @@
+{
+ "signal": [
+  [
+   "Blocking",
+   {
+    "name": "request",
+    "wave": "=x.=x.=x.",
+    "data": [
+     "A0",
+     "A1",
+     "A2"
+    ]
+   },
+   {
+    "name": "response",
+    "wave": "xx=xx=xx=",
+    "data": [
+     "R0",
+     "R1",
+     "R2"
+    ]
+   }
+  ],
+  {},
+  [
+   "Pipelined",
+   {
+    "name": "request",
+    "wave": "===x.....",
+    "data": [
+     "A0",
+     "A1",
+     "A2"
+    ]
+   },
+   {
+    "name": "response",
+    "wave": "xx===x...",
+    "data": [
+     "R0",
+     "R1",
+     "R2"
+    ]
+   }
+  ]
+ ],
+ "head": {
+  "text": "Three transactions with a round trip of three cycles",
+  "tock": 1
+ }
+}

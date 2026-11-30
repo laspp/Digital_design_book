@@ -1,0 +1,32 @@
+{
+ "signal": [
+  {
+   "name": "clk",
+   "wave": "p......."
+  },
+  {
+   "name": "valid",
+   "wave": "01..010."
+  },
+  {
+   "name": "ready",
+   "wave": "0..1010."
+  },
+  {
+   "name": "data",
+   "wave": "x=..x=x.",
+   "data": [
+    "D0",
+    "D1"
+   ]
+  },
+  {
+   "name": "transfer",
+   "wave": "0..1010."
+  }
+ ],
+ "head": {
+  "text": "Valid/ready handshake",
+  "tock": 1
+ }
+}

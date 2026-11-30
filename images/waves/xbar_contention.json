@@ -1,0 +1,50 @@
+{
+ "signal": [
+  {
+   "name": "clk",
+   "wave": "p...."
+  },
+  {
+   "name": "MReq (D)",
+   "wave": "10..."
+  },
+  {
+   "name": "MGnt (D)",
+   "wave": "10..."
+  },
+  {
+   "name": "MRvalid (D)",
+   "wave": "010.."
+  },
+  {},
+  {
+   "name": "MReq (I)",
+   "wave": "1..0."
+  },
+  {
+   "name": "MGnt (I)",
+   "wave": "0.10."
+  },
+  {
+   "name": "MRvalid (I)",
+   "wave": "0..10"
+  },
+  {},
+  {
+   "name": "SReq (DMEM)",
+   "wave": "1010."
+  },
+  {
+   "name": "SGnt (DMEM)",
+   "wave": "1010."
+  },
+  {
+   "name": "SRvalid (DMEM)",
+   "wave": "0101."
+  }
+ ],
+ "head": {
+  "text": "Both masters read DMEM",
+  "tock": 1
+ }
+}

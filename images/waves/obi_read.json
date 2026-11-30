@@ -1,0 +1,63 @@
+{
+ "signal": [
+  {
+   "name": "clk",
+   "wave": "p......."
+  },
+  {
+   "name": "req",
+   "wave": "01.0...."
+  },
+  {
+   "name": "gnt",
+   "wave": "0.10...."
+  },
+  {
+   "name": "addr",
+   "wave": "x=.x....",
+   "data": [
+    "A"
+   ]
+  },
+  {
+   "name": "we",
+   "wave": "x=.x....",
+   "data": [
+    "0"
+   ]
+  },
+  {
+   "name": "be",
+   "wave": "x=.x....",
+   "data": [
+    "1111"
+   ]
+  },
+  {
+   "name": "wdata",
+   "wave": "x.......",
+   "data": [
+    "D"
+   ]
+  },
+  {
+   "name": "rvalid",
+   "wave": "0...10.."
+  },
+  {
+   "name": "rready",
+   "wave": "01......"
+  },
+  {
+   "name": "rdata",
+   "wave": "x...=x..",
+   "data": [
+    "D"
+   ]
+  }
+ ],
+ "head": {
+  "text": "OBI read transaction",
+  "tock": 1
+ }
+}
