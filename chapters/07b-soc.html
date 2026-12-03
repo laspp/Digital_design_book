@@ -20,6 +20,41 @@ ul.task-list li input[type="checkbox"] {
   margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
   vertical-align: middle;
 }
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
 </style>
 
 
@@ -384,20 +419,26 @@ ul.task-list li input[type="checkbox"] {
 </li>
         <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../chapters/07d-obi-slaves.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Peripherals as OBI slaves</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../chapters/08-memory.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Memory — Implementation in SystemVerilog</span></span></a>
+ <span class="menu-text"><span class="chapter-number">17</span>&nbsp; <span class="chapter-title">Memory on FPGAs</span></span></a>
   </div>
 </li>
         <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="../chapters/09-cocotb-verification.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">17</span>&nbsp; <span class="chapter-title">Verification with CocoTB</span></span></a>
+ <span class="menu-text"><span class="chapter-number">18</span>&nbsp; <span class="chapter-title">Verification with CocoTB</span></span></a>
   </div>
 </li>
         <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="../references.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">18</span>&nbsp; <span class="chapter-title">References</span></span></a>
+ <span class="menu-text"><span class="chapter-number">19</span>&nbsp; <span class="chapter-title">References</span></span></a>
   </div>
 </li>
     </ul>
@@ -434,7 +475,8 @@ ul.task-list li input[type="checkbox"] {
   <li><a href="#channels-and-signals" id="toc-channels-and-signals" class="nav-link" data-scroll-target="#channels-and-signals"><span class="header-section-number">14.4.3</span> Channels and signals</a></li>
   <li><a href="#write-and-read-transactions" id="toc-write-and-read-transactions" class="nav-link" data-scroll-target="#write-and-read-transactions"><span class="header-section-number">14.4.4</span> Write and read transactions</a></li>
   <li><a href="#two-handshakes" id="toc-two-handshakes" class="nav-link" data-scroll-target="#two-handshakes"><span class="header-section-number">14.4.5</span> Two handshakes</a></li>
-  <li><a href="#obi-in-hipv" id="toc-obi-in-hipv" class="nav-link" data-scroll-target="#obi-in-hipv"><span class="header-section-number">14.4.6</span> OBI in HIPV</a></li>
+  <li><a href="#outstanding-transactions" id="toc-outstanding-transactions" class="nav-link" data-scroll-target="#outstanding-transactions"><span class="header-section-number">14.4.6</span> Outstanding transactions</a></li>
+  <li><a href="#obi-in-hipv" id="toc-obi-in-hipv" class="nav-link" data-scroll-target="#obi-in-hipv"><span class="header-section-number">14.4.7</span> OBI in HIPV</a></li>
   </ul></li>
   <li><a href="#summary" id="toc-summary" class="nav-link" data-scroll-target="#summary"><span class="header-section-number">14.5</span> Summary</a></li>
   </ul></li>
@@ -771,8 +813,40 @@ An analogy
 </div>
 </div>
 </section>
-<section id="obi-in-hipv" class="level3" data-number="14.4.6">
-<h3 data-number="14.4.6" class="anchored" data-anchor-id="obi-in-hipv"><span class="header-section-number">14.4.6</span> OBI in HIPV</h3>
+<section id="outstanding-transactions" class="level3" data-number="14.4.6">
+<h3 data-number="14.4.6" class="anchored" data-anchor-id="outstanding-transactions"><span class="header-section-number">14.4.6</span> Outstanding transactions</h3>
+<div id="fig-obi-outstanding" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-obi-outstanding-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/waves/obi_outstanding.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-obi-outstanding-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;14.8: A pipelined manager with three transactions. The address phase AP lasts from <code>req</code> to the handshake on channel A, and the response phase RP lasts from that handshake to the handshake on channel R. Every handshake on channel A increments the counter of outstanding transactions, and every handshake on channel R decrements it. Three transactions are outstanding in cycle 5. In cycle 6 the manager is not ready, so the response waits.
+</figcaption>
+</figure>
+</div>
+<p>The two handshakes split every transaction into two phases, and they also give us a simple way to see how much pipelining is going on. A transaction is <strong>outstanding</strong> from the moment the subordinate accepts it on channel A until the moment its response is taken on channel R. In other words, it has been granted, but not yet answered.</p>
+<p><a href="#fig-obi-outstanding" class="quarto-xref">Figure&nbsp;<span>14.8</span></a> marks the two phases of each transaction. The <strong>address phase (AP)</strong> starts when the manager raises <code>req</code> and ends with the handshake on channel A, in the cycle in which <code>req</code> and <code>gnt</code> are both 1. The <strong>response phase (RP)</strong> starts right after that handshake and ends with the handshake on channel R, in the cycle in which <code>rvalid</code> and <code>rready</code> are both 1. A transaction is outstanding exactly during its RP.</p>
+<p>The number of outstanding transactions follows from the handshakes alone. Every handshake on channel A adds one, and every handshake on channel R removes one. In hardware it is a single counter:</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">always_ff</span> @(<span class="kw">posedge</span> clk)</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> (reset) Outstanding &lt;= '<span class="dv">0</span>;</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">else</span>       Outstanding &lt;= Outstanding + (req &amp; gnt) - (rvalid &amp; rready);</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The figure follows three transactions.</p>
+<ol type="1">
+<li><strong>Cycles 1 to 2.</strong> The manager raises <code>req</code> in cycle 1, but the subordinate is not ready and grants only in cycle 2. AP0 takes two cycles, and after the handshake the counter becomes 1.</li>
+<li><strong>Cycles 3 and 4.</strong> The manager keeps <code>req</code> high for the second and the third transaction, and the subordinate grants each of them at once. AP1 and AP2 take a single cycle each, and the counter climbs to 2 and then to
+<ol start="3" type="1">
+<li>In cycle 5, three transactions are in flight, and none of them has been answered yet.</li>
+</ol></li>
+<li><strong>Cycle 5.</strong> The response to the first transaction is taken on channel R, and the counter falls back to 2 in cycle 6.</li>
+<li><strong>Cycle 6.</strong> The subordinate has the second response ready, but the manager holds <code>rready</code> low. Without a handshake on channel R, the counter does not change, and RP1 simply gets longer.</li>
+<li><strong>Cycles 7 and 8.</strong> The responses to the second and the third transaction are taken one after the other, and the counter falls to 0.</li>
+</ol>
+<p>The counter changes one cycle after the handshake, because it is a register. If a handshake on channel A and one on channel R fell into the same cycle, the two would cancel, and the counter would keep its value.</p>
+<p>The counter is a useful way to describe a manager. A blocking manager never gets above 1, because it waits for each response before it issues the next request. A pipelined manager can reach higher values, and the largest value it can handle is a design parameter. The masters of the HIPV core are of the first kind: each keeps at most one transaction outstanding, so for them the counter is always 0 or 1. The interconnect in the next chapter relies on this property.</p>
+</section>
+<section id="obi-in-hipv" class="level3" data-number="14.4.7">
+<h3 data-number="14.4.7" class="anchored" data-anchor-id="obi-in-hipv"><span class="header-section-number">14.4.7</span> OBI in HIPV</h3>
 <p>HIPV is an OBI manager, and it implements the subset of the protocol that a simple core needs. The instruction port of the <a href="../chapters/06b-ifu.html">IFU</a> only reads, so it has <code>req</code>, <code>addr</code>, <code>gnt</code>, <code>rvalid</code> and <code>rdata</code>. The data port of the <a href="../chapters/06e-lsu.html">LSU</a> has the full request side, with <code>we</code>, <code>be</code> and <code>wdata</code>. Neither port has <code>rready</code> or <code>err</code>. They behave as if <code>rready</code> were always 1 and no transaction ever failed. The names carry the stage suffix, so that <code>ObiReqF</code> is the <code>req</code> of the IFU, and <code>ObiGntM</code> is the <code>gnt</code> of the LSU.</p>
 <p>Each of the two ports is one manager. The rest of the SoC, the interconnect with its decoder and multiplexer and the subordinates behind it, is what we design next.</p>
 </section>

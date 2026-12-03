@@ -65,7 +65,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../site_libs/quarto-search/fuse.min.js"></script>
 <script src="../site_libs/quarto-search/quarto-search.js"></script>
 <meta name="quarto:offset" content="../">
-<link href="../chapters/08-memory.html" rel="next">
+<link href="../chapters/07d-obi-slaves.html" rel="next">
 <link href="../chapters/07b-soc.html" rel="prev">
 <script src="../site_libs/quarto-html/quarto.js" type="module"></script>
 <script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
@@ -419,20 +419,26 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </li>
         <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../chapters/07d-obi-slaves.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Peripherals as OBI slaves</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../chapters/08-memory.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Memory — Implementation in SystemVerilog</span></span></a>
+ <span class="menu-text"><span class="chapter-number">17</span>&nbsp; <span class="chapter-title">Memory on FPGAs</span></span></a>
   </div>
 </li>
         <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="../chapters/09-cocotb-verification.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">17</span>&nbsp; <span class="chapter-title">Verification with CocoTB</span></span></a>
+ <span class="menu-text"><span class="chapter-number">18</span>&nbsp; <span class="chapter-title">Verification with CocoTB</span></span></a>
   </div>
 </li>
         <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="../references.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">18</span>&nbsp; <span class="chapter-title">References</span></span></a>
+ <span class="menu-text"><span class="chapter-number">19</span>&nbsp; <span class="chapter-title">References</span></span></a>
   </div>
 </li>
     </ul>
@@ -1242,7 +1248,7 @@ Figure&nbsp;15.12: Example 1 as a crossbar. The data master is connected to the 
 </figcaption>
 </figure>
 </div>
-<p><strong>Example 2: contention.</strong> Both masters access the DMEM, as in <a href="#fig-xbar-contention" class="quarto-xref">Figure&nbsp;<span>15.17</span></a>. Both decoders produce the same select, and the requests of the slave have two bits set:</p>
+<p><strong>Example 2: contention.</strong> Both masters access the DMEM, as in <a href="#fig-xbar-contention" class="quarto-xref">Figure&nbsp;<span>15.18</span></a>. Both decoders produce the same select, and the requests of the slave have two bits set:</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 33%">
@@ -1379,7 +1385,17 @@ Figure&nbsp;15.16: One copy of the response generate loop, <code>gen_response[m]
 <span id="cb21-17"><a href="#cb21-17" aria-hidden="true" tabindex="-1"></a>                                             : SRdata[PendSlave[m]*<span class="dv">32</span> +: <span class="dv">32</span>];</span>
 <span id="cb21-18"><a href="#cb21-18" aria-hidden="true" tabindex="-1"></a>    <span class="kw">end</span></span>
 <span id="cb21-19"><a href="#cb21-19" aria-hidden="true" tabindex="-1"></a>  <span class="kw">endgenerate</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
-<p>The register is loaded in the cycle of the grant. <code>NormalGnt[m]</code> is the grant that the master sees, and the inner loop finds the slave <code>j</code> that produced it, with the same condition as <code>NormalGnt</code> itself. The loop turns the one-hot grant into the binary index <code>j</code>, so it works as an encoder. The cast <code>SEL_W'(j)</code> cuts the integer <code>j</code> down to the width of the register. When the response arrives, <code>MRvalid[m]</code> clears <code>PendValid[m]</code>, and the master is free for its next transaction.</p>
+<p>The register is loaded in the cycle of the grant. <code>NormalGnt[m]</code> is the grant that the master sees, and the inner loop finds the slave <code>j</code> that produced it, with the same condition as <code>NormalGnt</code> itself. The loop turns the one-hot grant into the binary index <code>j</code>, so it works as an encoder. The cast <code>SEL_W'(j)</code> cuts the integer <code>j</code> down to the width of the register. When the response arrives, <code>MRvalid[m]</code> clears <code>PendValid[m]</code>, and the master is free for its next transaction. <a href="#fig-xbar-pend-slave" class="quarto-xref">Figure&nbsp;<span>15.17</span></a> shows the same behavior as an ASM chart, with <code>PendValid[m]</code> as the state.</p>
+<div id="fig-xbar-pend-slave" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-xbar-pend-slave-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/xbar-pend-slave-asm.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-xbar-pend-slave-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;15.17: ASM chart of the pending slave register of master <code>m</code>. The register <code>PendValid[m]</code> acts as the state: IDLE when no response is owed, WAIT when one is. In IDLE, a grant stores the index <code>j</code> of the slave that accepted the request and moves the register to WAIT. In WAIT, the response multiplexer passes the response of the stored slave to the master, and the response returns the register to IDLE. The error responder is left out.
+</figcaption>
+</figure>
+</div>
 <p>The two <code>assign</code> statements route the response. The expression <code>SRvalid[PendSlave[m]]</code> selects the valid signal of the slave that master <code>m</code> is waiting for, and <code>SRdata[PendSlave[m]*32 +: 32]</code> selects the data of the same slave. Together they form the <strong>response multiplexer</strong> of <a href="#fig-xbar-gen-response" class="quarto-xref">Figure&nbsp;<span>15.16</span></a>. It is the read data multiplexer from the general bus structure of the <a href="../chapters/07b-soc.html">previous chapter</a>, with one difference. Its select is not the current address, but a register that was loaded when the request was granted. It has to work this way, because the address has long since changed when the response arrives. The term <code>ErrPend[m]</code> adds the response of the error responder, which we describe in the section on unmapped addresses.</p>
 <p>Take a load of the data master from the DMEM. In the cycle of the grant, <code>NormalGnt[MASTER_D]</code> is 1 and <code>GrantM[SLAVE_DMEM]</code> names the data master, so the register stores <code>PendSlave[MASTER_D] = 1</code> and sets <code>PendValid[MASTER_D]</code>. In the next cycle, the DMEM raises <code>SRvalid[1]</code>. The multiplexer of the data master selects input 1, so <code>MRvalid[MASTER_D]</code> rises and the master receives the data of the DMEM. At the same time, the multiplexer of the instruction master looks at its own register and ignores the DMEM. The same cycle clears <code>PendValid[MASTER_D]</code>.</p>
 <p>This scheme is correct only because each master has at most one transaction outstanding. It is the main structural assumption of the interconnect. If we added a prefetch buffer with several fetches in flight, <code>PendSlave</code> would have to become a FIFO for each master, and responses from different slaves would have to be put back in order. That is a design step, not a small change.</p>
@@ -1392,11 +1408,11 @@ Figure&nbsp;15.16: One copy of the response generate loop, <code>gen_response[m]
 <img src="../images/waves/xbar_contention.svg" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-xbar-contention-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;15.17: Both masters read the DMEM window in the same cycle. The crossbar grants the data master first and the instruction master two cycles later, and routes each response to the master that asked.
+Figure&nbsp;15.18: Both masters read the DMEM window in the same cycle. The crossbar grants the data master first and the instruction master two cycles later, and routes each response to the master that asked.
 </figcaption>
 </figure>
 </div>
-<p><a href="#fig-xbar-contention" class="quarto-xref">Figure&nbsp;<span>15.17</span></a> puts the three mechanisms together. Both masters read the DMEM slave, and every slave in this trace answers in one cycle.</p>
+<p><a href="#fig-xbar-contention" class="quarto-xref">Figure&nbsp;<span>15.18</span></a> puts the three mechanisms together. Both masters read the DMEM slave, and every slave in this trace answers in one cycle.</p>
 <ol type="1">
 <li><strong>Cycle 1.</strong> Both masters request, and both decoders select the DMEM. The arbiter picks the data master, because of its higher priority. Its request goes to the slave, which grants it. The instruction master keeps waiting with <code>MReq</code> high and no grant.</li>
 <li><strong>Cycle 2.</strong> The slave answers with <code>SRvalid</code>. The pending slave register of the data master says that the DMEM owes it a response, so <code>MRvalid</code> of the data master rises. Meanwhile <code>SlaveBusy</code> is set, which blocks the request of the instruction master.</li>
@@ -1425,7 +1441,7 @@ Figure&nbsp;15.17: Both masters read the DMEM window in the same cycle. The cros
 <p>The HIPV SoC joins the HIPV core with a crossbar, one RAM and three peripherals. It follows the idea of the FPRO platform, a small and readable SoC, but with our own processor and the OBI protocol.</p>
 <p>The SoC uses memory-mapped I/O. Memories and devices share one address space, a device is a set of registers, and the program reaches them with ordinary loads and stores. The processor needs no special support, and all the work is done by the interconnect, which decides from the address who answers.</p>
 <p>The processor has two OBI masters, the LSU on the data port and the IFU on the instruction port. The crossbar connects them to five slaves. A decoder for each master matches the upper bits of the address against the regions of the address map. An arbiter for each slave chooses between the masters that want it, with fixed priority, and a request multiplexer passes the address phase of the winner to the slave. Pending slave registers remember where each response must go, because OBI responses carry no ID, and an error responder answers the addresses that belong to no slave, so the bus cannot hang. All of this hardware is built by <code>generate for</code> loops whose bounds come from <code>hipv_soc_pkg</code>, so the crossbar grows with the address map.</p>
-<p>In the next chapters we describe the slaves behind the crossbar, starting with the memory.</p>
+<p>In the next chapters we describe the slaves behind the crossbar, starting with the peripherals and ending with the memory.</p>
 
 
 </section>
@@ -1851,8 +1867,8 @@ Figure&nbsp;15.17: Both masters read the DMEM window in the same cycle. The cros
       </a>          
   </div>
   <div class="nav-page nav-page-next">
-      <a href="../chapters/08-memory.html" class="pagination-link" aria-label="Memory — Implementation in SystemVerilog">
-        <span class="nav-page-text"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Memory — Implementation in SystemVerilog</span></span> <i class="bi bi-arrow-right-short"></i>
+      <a href="../chapters/07d-obi-slaves.html" class="pagination-link" aria-label="Peripherals as OBI slaves">
+        <span class="nav-page-text"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Peripherals as OBI slaves</span></span> <i class="bi bi-arrow-right-short"></i>
       </a>
   </div>
 </nav>

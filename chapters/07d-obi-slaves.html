@@ -1,0 +1,1641 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.7.31">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>16&nbsp; Peripherals as OBI slaves – Designing a RISC-V SoC</title>
+<style>
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../chapters/08-memory.html" rel="next">
+<link href="../chapters/07c-hipv-soc.html" rel="prev">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-e1a5c8363afafaef2c763b6775fbf3ca.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-8ef56b68f8fa1e9d2ba328e99e439f80.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-e1a5c8363afafaef2c763b6775fbf3ca.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-cc30ecb4b7ec97365b05cf0026bfdf4b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-35191132f3498e878ee8f19bb70ea765.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-cc30ecb4b7ec97365b05cf0026bfdf4b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "sidebar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "start",
+  "type": "textbox",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+
+
+</head>
+
+<body class="nav-sidebar floating quarto-light"><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+      // Hack to workaround the fact that safari doesn't
+      // properly recolor the scrollbar when toggling (#1455)
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        window.scrollTo(0, 1);
+        setTimeout(() => {
+          window.scrollTo(0, 0);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = false;
+    const queryPrefersDark = window.matchMedia('(prefers-color-scheme: dark)');
+    const darkModeDefault = queryPrefersDark.matches;
+      document.querySelector('link#quarto-text-highlighting-styles.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+      document.querySelector('link#quarto-bootstrap.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    queryPrefersDark.addEventListener("change", e => {
+      if(window.localStorage.getItem("quarto-color-scheme") !== null)
+        return;
+      const alternate = e.matches
+      toggleColorMode(alternate);
+      localAlternateSentinel = e.matches ? 'alternate' : 'default'; // this is used alongside local storage!
+      toggleGiscusIfUsed(alternate, darkModeDefault);
+    });
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../chapters/07d-obi-slaves.html"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Peripherals as OBI slaves</span></a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+      <button type="button" class="btn quarto-search-button" aria-label="Search" onclick="window.quartoOpenSearch();">
+        <i class="bi bi-search"></i>
+      </button>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto">
+    <div class="pt-lg-2 mt-2 text-left sidebar-header">
+    <div class="sidebar-title mb-0 py-0">
+      <a href="../">Designing a RISC-V SoC</a> 
+        <div class="sidebar-tools-main">
+    <a href="../Designing-a-RISC-V-SoC.pdf" title="Download PDF" class="quarto-navigation-tool px-1" aria-label="Download PDF"><i class="bi bi-file-pdf"></i></a>
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+    </div>
+      </div>
+        <div class="mt-2 flex-shrink-0 align-items-center">
+        <div class="sidebar-search">
+        <div id="quarto-search" class="" title="Search"></div>
+        </div>
+        </div>
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Preface</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/00-digital-design-intro.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">Introduction to Digital Design</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/01-digital-ic-basics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">2</span>&nbsp; <span class="chapter-title">Basics of Digital Integrated Circuits</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/03-fpga-basics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">FPGA Fundamentals</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/04-sv-basics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">4</span>&nbsp; <span class="chapter-title">SystemVerilog Basics</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/05-sv-design.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">5</span>&nbsp; <span class="chapter-title">Designing with SystemVerilog</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/05b-fsm.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">6</span>&nbsp; <span class="chapter-title">Finite State Machines</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/06-pipeline-structure.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">7</span>&nbsp; <span class="chapter-title">Five-Stage Pipeline — Structure</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/06b-ifu.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">8</span>&nbsp; <span class="chapter-title">Instruction fetch unit</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/06c-idu.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">9</span>&nbsp; <span class="chapter-title">Instruction decode unit</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/06d-ieu.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">10</span>&nbsp; <span class="chapter-title">Integer execution unit</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/06e-lsu.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">11</span>&nbsp; <span class="chapter-title">Load/store unit</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/06f-wbu.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">12</span>&nbsp; <span class="chapter-title">Writeback unit</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/07-pipeline-hazards.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">13</span>&nbsp; <span class="chapter-title">Pipeline hazards and the HIPV core</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/07b-soc.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">14</span>&nbsp; <span class="chapter-title">System on chip design</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/07c-hipv-soc.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">15</span>&nbsp; <span class="chapter-title">The HIPV SoC</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/07d-obi-slaves.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Peripherals as OBI slaves</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/08-memory.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">17</span>&nbsp; <span class="chapter-title">Memory on FPGAs</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/09-cocotb-verification.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">18</span>&nbsp; <span class="chapter-title">Verification with CocoTB</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../references.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">19</span>&nbsp; <span class="chapter-title">References</span></span></a>
+  </div>
+</li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">Table of contents</h2>
+   
+  <ul>
+  <li><a href="#sec-obi-slaves" id="toc-sec-obi-slaves" class="nav-link active" data-scroll-target="#sec-obi-slaves">Peripherals as OBI slaves</a>
+  <ul class="collapse">
+  <li><a href="#goal-for-this-week" id="toc-goal-for-this-week" class="nav-link" data-scroll-target="#goal-for-this-week"><span class="header-section-number">16.1</span> Goal for this week</a></li>
+  <li><a href="#what-a-slave-must-do" id="toc-what-a-slave-must-do" class="nav-link" data-scroll-target="#what-a-slave-must-do"><span class="header-section-number">16.2</span> What a slave must do</a>
+  <ul class="collapse">
+  <li><a href="#from-a-store-to-a-register" id="toc-from-a-store-to-a-register" class="nav-link" data-scroll-target="#from-a-store-to-a-register"><span class="header-section-number">16.2.1</span> From a store to a register</a></li>
+  <li><a href="#the-contract-with-the-crossbar" id="toc-the-contract-with-the-crossbar" class="nav-link" data-scroll-target="#the-contract-with-the-crossbar"><span class="header-section-number">16.2.2</span> The contract with the crossbar</a></li>
+  <li><a href="#four-parts-of-a-peripheral" id="toc-four-parts-of-a-peripheral" class="nav-link" data-scroll-target="#four-parts-of-a-peripheral"><span class="header-section-number">16.2.3</span> Four parts of a peripheral</a></li>
+  <li><a href="#no-state-machine" id="toc-no-state-machine" class="nav-link" data-scroll-target="#no-state-machine"><span class="header-section-number">16.2.4</span> No state machine</a></li>
+  </ul></li>
+  <li><a href="#gpio-the-base-example" id="toc-gpio-the-base-example" class="nav-link" data-scroll-target="#gpio-the-base-example"><span class="header-section-number">16.3</span> GPIO: the base example</a>
+  <ul class="collapse">
+  <li><a href="#what-a-gpio-does" id="toc-what-a-gpio-does" class="nav-link" data-scroll-target="#what-a-gpio-does"><span class="header-section-number">16.3.1</span> What a GPIO does</a></li>
+  <li><a href="#register-map-of-the-gpio" id="toc-register-map-of-the-gpio" class="nav-link" data-scroll-target="#register-map-of-the-gpio"><span class="header-section-number">16.3.2</span> Register map of the GPIO</a></li>
+  <li><a href="#interface-of-the-gpio" id="toc-interface-of-the-gpio" class="nav-link" data-scroll-target="#interface-of-the-gpio"><span class="header-section-number">16.3.3</span> Interface of the GPIO</a></li>
+  <li><a href="#the-obi-slave-interface" id="toc-the-obi-slave-interface" class="nav-link" data-scroll-target="#the-obi-slave-interface"><span class="header-section-number">16.3.4</span> The OBI slave interface</a></li>
+  <li><a href="#the-write-path" id="toc-the-write-path" class="nav-link" data-scroll-target="#the-write-path"><span class="header-section-number">16.3.5</span> The write path</a></li>
+  <li><a href="#input-and-read-path" id="toc-input-and-read-path" class="nav-link" data-scroll-target="#input-and-read-path"><span class="header-section-number">16.3.6</span> Input and read path</a></li>
+  <li><a href="#the-gpio-at-work" id="toc-the-gpio-at-work" class="nav-link" data-scroll-target="#the-gpio-at-work"><span class="header-section-number">16.3.7</span> The GPIO at work</a></li>
+  <li><a href="#the-complete-gpio" id="toc-the-complete-gpio" class="nav-link" data-scroll-target="#the-complete-gpio"><span class="header-section-number">16.3.8</span> The complete GPIO</a></li>
+  <li><a href="#the-gpio-driver" id="toc-the-gpio-driver" class="nav-link" data-scroll-target="#the-gpio-driver"><span class="header-section-number">16.3.9</span> The GPIO driver</a></li>
+  </ul></li>
+  <li><a href="#timer-more-registers-and-a-counter" id="toc-timer-more-registers-and-a-counter" class="nav-link" data-scroll-target="#timer-more-registers-and-a-counter"><span class="header-section-number">16.4</span> Timer: more registers and a counter</a>
+  <ul class="collapse">
+  <li><a href="#what-changes-from-the-gpio" id="toc-what-changes-from-the-gpio" class="nav-link" data-scroll-target="#what-changes-from-the-gpio"><span class="header-section-number">16.4.1</span> What changes from the GPIO</a></li>
+  <li><a href="#register-map-of-the-timer" id="toc-register-map-of-the-timer" class="nav-link" data-scroll-target="#register-map-of-the-timer"><span class="header-section-number">16.4.2</span> Register map of the timer</a></li>
+  <li><a href="#writable-registers" id="toc-writable-registers" class="nav-link" data-scroll-target="#writable-registers"><span class="header-section-number">16.4.3</span> Writable registers</a></li>
+  <li><a href="#counter-and-compare" id="toc-counter-and-compare" class="nav-link" data-scroll-target="#counter-and-compare"><span class="header-section-number">16.4.4</span> Counter and compare</a></li>
+  <li><a href="#read-path-of-the-timer" id="toc-read-path-of-the-timer" class="nav-link" data-scroll-target="#read-path-of-the-timer"><span class="header-section-number">16.4.5</span> Read path of the timer</a></li>
+  <li><a href="#reading-a-64-bit-counter" id="toc-reading-a-64-bit-counter" class="nav-link" data-scroll-target="#reading-a-64-bit-counter"><span class="header-section-number">16.4.6</span> Reading a 64-bit counter</a></li>
+  <li><a href="#timer-driver" id="toc-timer-driver" class="nav-link" data-scroll-target="#timer-driver"><span class="header-section-number">16.4.7</span> Timer driver</a></li>
+  </ul></li>
+  <li><a href="#uart-a-peripheral-that-takes-time" id="toc-uart-a-peripheral-that-takes-time" class="nav-link" data-scroll-target="#uart-a-peripheral-that-takes-time"><span class="header-section-number">16.5</span> UART: a peripheral that takes time</a>
+  <ul class="collapse">
+  <li><a href="#why-the-uart-is-different" id="toc-why-the-uart-is-different" class="nav-link" data-scroll-target="#why-the-uart-is-different"><span class="header-section-number">16.5.1</span> Why the UART is different</a></li>
+  <li><a href="#the-uart-frame" id="toc-the-uart-frame" class="nav-link" data-scroll-target="#the-uart-frame"><span class="header-section-number">16.5.2</span> The UART frame</a></li>
+  <li><a href="#the-transmitter-uarttx" id="toc-the-transmitter-uarttx" class="nav-link" data-scroll-target="#the-transmitter-uarttx"><span class="header-section-number">16.5.3</span> The transmitter: <code>uarttx</code></a></li>
+  <li><a href="#the-receiver-uartrx" id="toc-the-receiver-uartrx" class="nav-link" data-scroll-target="#the-receiver-uartrx"><span class="header-section-number">16.5.4</span> The receiver: <code>uartrx</code></a></li>
+  <li><a href="#buffers-between-the-bus-and-the-line" id="toc-buffers-between-the-bus-and-the-line" class="nav-link" data-scroll-target="#buffers-between-the-bus-and-the-line"><span class="header-section-number">16.5.5</span> Buffers between the bus and the line</a></li>
+  <li><a href="#register-map-of-the-uart" id="toc-register-map-of-the-uart" class="nav-link" data-scroll-target="#register-map-of-the-uart"><span class="header-section-number">16.5.6</span> Register map of the UART</a></li>
+  <li><a href="#inside-the-uart" id="toc-inside-the-uart" class="nav-link" data-scroll-target="#inside-the-uart"><span class="header-section-number">16.5.7</span> Inside the UART</a></li>
+  <li><a href="#wrapping-the-serial-engine" id="toc-wrapping-the-serial-engine" class="nav-link" data-scroll-target="#wrapping-the-serial-engine"><span class="header-section-number">16.5.8</span> Wrapping the serial engine</a></li>
+  <li><a href="#reading-rx-the-pop-in-the-response-phase" id="toc-reading-rx-the-pop-in-the-response-phase" class="nav-link" data-scroll-target="#reading-rx-the-pop-in-the-response-phase"><span class="header-section-number">16.5.9</span> Reading RX: the pop in the response phase</a></li>
+  <li><a href="#starting-the-transmitter-one-cycle-late" id="toc-starting-the-transmitter-one-cycle-late" class="nav-link" data-scroll-target="#starting-the-transmitter-one-cycle-late"><span class="header-section-number">16.5.10</span> Starting the transmitter one cycle late</a></li>
+  <li><a href="#uart-driver" id="toc-uart-driver" class="nav-link" data-scroll-target="#uart-driver"><span class="header-section-number">16.5.11</span> UART driver</a></li>
+  <li><a href="#who-waits-the-bus-or-the-software" id="toc-who-waits-the-bus-or-the-software" class="nav-link" data-scroll-target="#who-waits-the-bus-or-the-software"><span class="header-section-number">16.5.12</span> Who waits: the bus or the software?</a></li>
+  </ul></li>
+  <li><a href="#putting-a-slave-into-the-soc" id="toc-putting-a-slave-into-the-soc" class="nav-link" data-scroll-target="#putting-a-slave-into-the-soc"><span class="header-section-number">16.6</span> Putting a slave into the SoC</a>
+  <ul class="collapse">
+  <li><a href="#instantiation-in-hipv_soc" id="toc-instantiation-in-hipv_soc" class="nav-link" data-scroll-target="#instantiation-in-hipv_soc"><span class="header-section-number">16.6.1</span> Instantiation in <code>hipv_soc</code></a></li>
+  <li><a href="#adding-a-new-slave" id="toc-adding-a-new-slave" class="nav-link" data-scroll-target="#adding-a-new-slave"><span class="header-section-number">16.6.2</span> Adding a new slave</a></li>
+  <li><a href="#common-mistakes" id="toc-common-mistakes" class="nav-link" data-scroll-target="#common-mistakes"><span class="header-section-number">16.6.3</span> Common mistakes</a></li>
+  </ul></li>
+  <li><a href="#summary" id="toc-summary" class="nav-link" data-scroll-target="#summary"><span class="header-section-number">16.7</span> Summary</a></li>
+  </ul></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content">
+
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Peripherals as OBI slaves</span></h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<section id="sec-obi-slaves" class="level1 unnumbered">
+<h1 class="unnumbered">Peripherals as OBI slaves</h1>
+<section id="goal-for-this-week" class="level2" data-number="16.1">
+<h2 data-number="16.1" class="anchored" data-anchor-id="goal-for-this-week"><span class="header-section-number">16.1</span> Goal for this week</h2>
+<ul>
+<li>Know what a slave must do to work behind the crossbar</li>
+<li>Build an OBI slave peripheral from four parts: custom logic, register map, OBI slave interface, and a software driver</li>
+<li>Start with the GPIO, the smallest useful slave, then extend the same pattern to the timer and the UART</li>
+<li>Write the C drivers that use the peripherals with loads and stores</li>
+<li>Attach a new slave to the SoC</li>
+</ul>
+</section>
+<section id="what-a-slave-must-do" class="level2" data-number="16.2">
+<h2 data-number="16.2" class="anchored" data-anchor-id="what-a-slave-must-do"><span class="header-section-number">16.2</span> What a slave must do</h2>
+<section id="from-a-store-to-a-register" class="level3" data-number="16.2.1">
+<h3 data-number="16.2.1" class="anchored" data-anchor-id="from-a-store-to-a-register"><span class="header-section-number">16.2.1</span> From a store to a register</h3>
+<p>In the <a href="../chapters/07c-hipv-soc.html">previous chapter</a> we followed a store from the LSU to the crossbar. The decoder matched the address against the address map, the arbiter of the selected slave granted the data master, and the request multiplexer passed the address phase to the slave port. Then the crossbar waited for the slave to answer, and routed the response back to the master. What happens inside the slave was left open. In this chapter we fill this gap.</p>
+<p>Take the store <code>sw t0, 0(t1)</code> with <code>t1 = 0x2000_2000</code>. The address falls in the region of the GPIO, so the crossbar raises <code>SReq[SLAVE_GPIO]</code> and presents the address, the write flag, the byte enables, and the data on the GPIO port. The GPIO must now accept the request, write the value of <code>t0</code> into its output register, and give one response, so that the LSU can retire the store. We build three such slaves: the GPIO, the timer, and the UART. They share almost all of their bus logic, so we develop it once, on the simplest example, and then reuse it.</p>
+</section>
+<section id="the-contract-with-the-crossbar" class="level3" data-number="16.2.2">
+<h3 data-number="16.2.2" class="anchored" data-anchor-id="the-contract-with-the-crossbar"><span class="header-section-number">16.2.2</span> The contract with the crossbar</h3>
+<p>The crossbar asks little of a slave, but what it asks is strict. A slave must give <strong>exactly one response for every request that it accepts</strong>, and this includes writes. A write returns no data, but the LSU still waits for <code>rvalid</code> before it lets the store leave the Memory stage. A slave that answers only reads would hang the core on its first <code>sw</code>.</p>
+<p>A slave must also <strong>capture what it needs from the address phase</strong>. The address and the write flag are valid only while <code>req</code> is high, and the crossbar is free to change them after the handshake. The response comes at least one cycle later, so a slave that selects its read data with the live <code>ObiAddr</code> would answer with the wrong register.</p>
+<p>Finally, the <strong>grant must not depend on the request</strong>. The grant says that the slave is able to accept a request in this cycle, whether or not one is there. In OBI, a transfer happens in the cycle where <code>req</code> and <code>gnt</code> are both high. Our peripherals can always accept a request, so their grant is the constant <code>1'b1</code>. A slave that needs time would drive its own ready signal here instead.</p>
+<p>The subset of OBI that the HIPV SoC uses has no <code>rready</code> and no <code>err</code>. The masters always accept a response, and errors are handled by the crossbar, which answers unmapped addresses itself.</p>
+</section>
+<section id="four-parts-of-a-peripheral" class="level3" data-number="16.2.3">
+<h3 data-number="16.2.3" class="anchored" data-anchor-id="four-parts-of-a-peripheral"><span class="header-section-number">16.2.3</span> Four parts of a peripheral</h3>
+<div id="fig-obi-slave-anatomy" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-obi-slave-anatomy-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/obi-slave-anatomy.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-obi-slave-anatomy-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;16.1: The anatomy of an OBI slave peripheral. The OBI slave interface accepts the request and produces the response one cycle later. The write decoder turns an accepted write into the enable of one register. The registers form the register map and connect the bus to the custom logic, which does the real work of the peripheral. The read mux selects the register to return, using the register index captured in the address phase.
+</figcaption>
+</figure>
+</div>
+<p>Every peripheral in this chapter is built from the same four parts (<a href="#fig-obi-slave-anatomy" class="quarto-xref">Figure&nbsp;<span>16.1</span></a>). The <strong>custom logic</strong> is what the device really does: drive pins, count clock cycles, or send and receive serial frames. It knows nothing about the bus. The <strong>register map</strong> is the interface that the software sees. It lists the registers of the device, their offsets from the base address, and the meaning of their bits. The <strong>OBI slave interface</strong> wraps the custom logic and makes it a small memory-mapped device. It accepts the request, decodes writes into the enable of one register, selects the register to return on a read, and produces the response. The last part is not hardware at all: a <strong>driver</strong>, a handful of C functions that hide the register map behind names such as <code>gpio_write</code> or <code>uart_putc</code>.</p>
+<p>This division is the same one that the FPRO platform used in the earlier generations of this course, and it has a practical reason. The custom logic can be designed and tested on its own, without a bus. The wrapper is almost the same for every device, so once we understand it for one peripheral we understand it for all of them. And the driver isolates the programs from the register map, so that a change in the hardware touches one C file.</p>
+</section>
+<section id="no-state-machine" class="level3" data-number="16.2.4">
+<h3 data-number="16.2.4" class="anchored" data-anchor-id="no-state-machine"><span class="header-section-number">16.2.4</span> No state machine</h3>
+<p>The OBI slaves of the earlier FPRO platform used a small state machine with two states, ADDR and RESP. In ADDR the slave waited for the handshake and latched the address, the write flag, and the data. In RESP it performed the write from the latched copy and raised <code>rvalid</code>, and it held <code>gnt</code> low so that no second request could arrive in the meantime.</p>
+<p>The HIPV peripherals do without the state machine. Every register access completes in one cycle, so the slave can accept a new request in every cycle, and the response is simply the accepted request, delayed by one flip-flop. A write is performed directly in the address phase, from the live bus signals, because they are valid in that cycle. A read is answered in the response phase, from the register index captured at the handshake. The result is shorter, has no state to get wrong, and allows back-to-back requests. In the SoC, the crossbar does not send them, because it keeps a slave busy until its response has come back, but a slave should not depend on that. We describe this design on the GPIO.</p>
+</section>
+</section>
+<section id="gpio-the-base-example" class="level2" data-number="16.3">
+<h2 data-number="16.3" class="anchored" data-anchor-id="gpio-the-base-example"><span class="header-section-number">16.3</span> GPIO: the base example</h2>
+<section id="what-a-gpio-does" class="level3" data-number="16.3.1">
+<h3 data-number="16.3.1" class="anchored" data-anchor-id="what-a-gpio-does"><span class="header-section-number">16.3.1</span> What a GPIO does</h3>
+<p>A general-purpose input/output (GPIO) block lets software read and drive pins of the chip directly. It is the simplest useful peripheral, and the first one that brings up a new board, because a blinking LED needs nothing else. The HIPV GPIO has two independent groups of pins: <code>GpioOut</code> drives outputs, and <code>GpioIn</code> reads inputs. On the Nexys A7 board, the outputs are connected to eight LEDs and the inputs to eight slide switches. The width of both groups is a parameter, eight by default.</p>
+<p>The GPIO has almost no custom logic. It is just an output register that drives the pins and an input register that samples them. This makes it the right place to study the OBI slave interface without distraction. Its region in the address map starts at <code>GPIO_BASE = 0x2000_2000</code>.</p>
+</section>
+<section id="register-map-of-the-gpio" class="level3" data-number="16.3.2">
+<h3 data-number="16.3.2" class="anchored" data-anchor-id="register-map-of-the-gpio"><span class="header-section-number">16.3.2</span> Register map of the GPIO</h3>
+<p>The register map has two entries:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Offset</th>
+<th>Name</th>
+<th>Access</th>
+<th>Function</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>0x00</code></td>
+<td><code>GPO</code></td>
+<td>read/write</td>
+<td>output register, drives <code>GpioOut</code>, reads back the last value written</td>
+</tr>
+<tr class="even">
+<td><code>0x04</code></td>
+<td><code>GPI</code></td>
+<td>read-only</td>
+<td>the <code>GpioIn</code> pins, registered once</td>
+</tr>
+</tbody>
+</table>
+<p>All HIPV peripherals use the same addressing. Registers are 32-bit words, so the two lowest address bits are always zero. The register index is <code>ObiAddr[6:2]</code>, which leaves room for 32 registers per peripheral. The bits above bit 6 select the peripheral itself, and the crossbar has already decoded them, so the slave ignores them. This is the same split of the address into <em>module bits</em> and <em>register bits</em> that the FPRO platform used.</p>
+</section>
+<section id="interface-of-the-gpio" class="level3" data-number="16.3.3">
+<h3 data-number="16.3.3" class="anchored" data-anchor-id="interface-of-the-gpio"><span class="header-section-number">16.3.3</span> Interface of the GPIO</h3>
+<div class="sourceCode" id="cb1"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">module</span> gpio #(<span class="kw">parameter</span> NUM_IN = <span class="dv">8</span>, <span class="kw">parameter</span> NUM_OUT = <span class="dv">8</span>) (</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span>               clk, reset,</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>  <span class="co">// OBI slave port</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span>               ObiReq,</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span>               ObiGnt,</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [<span class="dv">31</span>:<span class="dv">0</span>]        ObiAddr,</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span>               ObiWe,</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [<span class="dv">3</span>:<span class="dv">0</span>]         ObiBe,</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [<span class="dv">31</span>:<span class="dv">0</span>]        ObiWdata,</span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span>               ObiRvalid,</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span> [<span class="dv">31</span>:<span class="dv">0</span>]        ObiRdata,</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>  <span class="co">// pins</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [NUM_IN<span class="dv">-1</span>:<span class="dv">0</span>]  GpioIn,</span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span> [NUM_OUT<span class="dv">-1</span>:<span class="dv">0</span>] GpioOut);</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The port list has two groups. The OBI slave port has the eight signals of our subset, with the directions mirrored with respect to a master: the request, the address, the write flag, the byte enables, and the write data come in, and the grant, the response valid, and the read data go out. Every slave of the SoC, including the memory, has exactly this port, so the SoC top level connects all of them to the crossbar in the same way. The second group is the custom side of the device, here the two groups of pins.</p>
+</section>
+<section id="the-obi-slave-interface" class="level3" data-number="16.3.4">
+<h3 data-number="16.3.4" class="anchored" data-anchor-id="the-obi-slave-interface"><span class="header-section-number">16.3.4</span> The OBI slave interface</h3>
+<div class="sourceCode" id="cb2"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>  <span class="co">// Every access completes in one cycle, so a new request can always</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  <span class="co">// be accepted. Gnt does not depend on Req.</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> ObiGnt = <span class="bn">1'b1</span>;</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> Accept = ObiReq &amp; ObiGnt;</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>  <span class="co">// the response follows the accepted request one cycle later</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>  flopenr #(<span class="dv">1</span>) validreg<span class="dt">(.clk</span>(clk),<span class="dt"> .reset</span>(reset),<span class="dt"> .en</span>(<span class="bn">1'b1</span>),</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>                        .D(Accept),<span class="dt"> .Q</span>(ObiRvalid));</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>  flopenr #(<span class="dv">1</span>) wereg<span class="dt">(.clk</span>(clk),<span class="dt"> .reset</span>(reset),<span class="dt"> .en</span>(Accept),</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>                     .D(ObiWe),<span class="dt"> .Q</span>(WeQ));</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>  flopenr #(<span class="dv">5</span>) addrreg<span class="dt">(.clk</span>(clk),<span class="dt"> .reset</span>(reset),<span class="dt"> .en</span>(Accept),</span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>                       .D(ObiAddr[<span class="dv">6</span>:<span class="dv">2</span>]),<span class="dt"> .Q</span>(AddrQ));</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The OBI slave interface is three flip-flops and two assignments. The grant is the constant one, and <code>Accept</code> marks the handshake of the address phase. The flip-flop <code>validreg</code> delays <code>Accept</code> by one cycle and produces <code>ObiRvalid</code>. Every accepted request therefore produces exactly one response, one cycle later, whether it was a read or a write. This one line fulfils the most important rule of the contract.</p>
+<p>The other two flip-flops capture what the response phase needs. <code>wereg</code> stores the write flag, and <code>addrreg</code> stores the register index. Both are enabled by <code>Accept</code>, so they change only at a handshake, and they hold their value through the response phase. The flip-flops are instances of <code>flopenr</code>, the generic flip-flop with enable and synchronous reset from <code>rtl/generic</code>, the same cell that the pipeline registers of the core use.</p>
+</section>
+<section id="the-write-path" class="level3" data-number="16.3.5">
+<h3 data-number="16.3.5" class="anchored" data-anchor-id="the-write-path"><span class="header-section-number">16.3.5</span> The write path</h3>
+<div class="sourceCode" id="cb3"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> ByteMask = {{<span class="dv">8</span>{ObiBe[<span class="dv">3</span>]}}, {<span class="dv">8</span>{ObiBe[<span class="dv">2</span>]}}, {<span class="dv">8</span>{ObiBe[<span class="dv">1</span>]}}, {<span class="dv">8</span>{ObiBe[<span class="dv">0</span>]}}};</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> WrGpo    = Accept &amp; ObiWe &amp; (ObiAddr[<span class="dv">6</span>:<span class="dv">2</span>] == GPO);</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>  flopenr #(NUM_OUT) gporeg<span class="dt">(.clk</span>(clk),<span class="dt"> .reset</span>(reset),<span class="dt"> .en</span>(WrGpo),</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>                            .D(ObiWdata[NUM_OUT<span class="dv">-1</span>:<span class="dv">0</span>] &amp; ByteMask[NUM_OUT<span class="dv">-1</span>:<span class="dv">0</span>]),</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>                            .Q(GpioOut));</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The write decoder produces one enable for each writable register. The GPIO has only one, <code>WrGpo</code>, which is high in the cycle of a handshake for a write to index <code>GPO</code>. The decoder uses the live address and write flag, because a write is performed in the address phase, while they are valid. At the next clock edge, <code>gporeg</code> takes the new value, and the pins change.</p>
+<p>The byte enables need a decision. A store of a byte or a halfword sets only some bits of <code>ObiBe</code>, and the bytes that are not enabled should, strictly speaking, keep their old value. The HIPV peripherals take a simpler route: <code>ByteMask</code> widens every bit of <code>ObiBe</code> to eight bits, and the data is ANDed with it, so bytes that are not enabled are written as zero. This costs one AND gate per bit instead of a read-modify-write, and it is documented in the register map. The drivers simply write peripheral registers a full word at a time. The memory, which must honour the byte enables exactly, does the full merge, as we will see in the next chapter.</p>
+</section>
+<section id="input-and-read-path" class="level3" data-number="16.3.6">
+<h3 data-number="16.3.6" class="anchored" data-anchor-id="input-and-read-path"><span class="header-section-number">16.3.6</span> Input and read path</h3>
+<div class="sourceCode" id="cb4"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>  <span class="co">// inputs are registered once before they can be read</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>  flopenr #(NUM_IN) gpireg<span class="dt">(.clk</span>(clk),<span class="dt"> .reset</span>(reset),<span class="dt"> .en</span>(<span class="bn">1'b1</span>),</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>                           .D(GpioIn),<span class="dt"> .Q</span>(GpioInQ));</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  <span class="kw">always_comb</span> <span class="kw">begin</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    ObiRdata = '<span class="dv">0</span>;</span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> (ObiRvalid &amp; ~WeQ)</span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>      <span class="kw">case</span> (AddrQ)</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>        GPO:     ObiRdata = <span class="dv">32</span>'(GpioOut);</span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>        GPI:     ObiRdata = <span class="dv">32</span>'(GpioInQ);</span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>        <span class="kw">default</span>: ObiRdata = '<span class="dv">0</span>;</span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>      <span class="kw">endcase</span></span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>  <span class="kw">end</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The input pins pass through one register, <code>gpireg</code>, which samples them in every cycle. The value that the read returns is therefore stable for the whole response cycle, even if a switch moves at that moment. The switches are asynchronous to the clock, and a single flip-flop is the minimum protection. A proper synchronizer uses two flip-flops in series, to give a metastable first stage a full cycle to settle, a topic that we take up when we discuss clock domains.</p>
+<p>The read mux is a <code>case</code> on the captured index <code>AddrQ</code>, evaluated in the response phase, when <code>ObiRvalid</code> is high. A register that is narrower than 32 bits is zero-extended with the cast <code>32'(...)</code>. When there is no read response, the mux returns zero. The crossbar does not need this, because it selects the response of one slave, but it is a good habit: a bus whose idle slaves drive zeros can combine their read data with a plain OR.</p>
+</section>
+<section id="the-gpio-at-work" class="level3" data-number="16.3.7">
+<h3 data-number="16.3.7" class="anchored" data-anchor-id="the-gpio-at-work"><span class="header-section-number">16.3.7</span> The GPIO at work</h3>
+<div id="fig-gpio-access" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-gpio-access-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/waves/gpio_access.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-gpio-access-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;16.2: The GPIO in two accesses. In cycle 1 a write of <code>0x0F</code> to <code>GPO</code> is accepted, <code>gporeg</code> takes the value at the next edge, and <code>ObiRvalid</code> answers the write in cycle 2. In cycle 4 a read of <code>GPI</code> is accepted, and in cycle 5 the read mux returns the input pins, selected by the captured <code>AddrQ</code>.
+</figcaption>
+</figure>
+</div>
+<p><a href="#fig-gpio-access" class="quarto-xref">Figure&nbsp;<span>16.2</span></a> shows a write followed by a read. In cycle 1 the request for a write to <code>GPO</code> meets the constant grant, so <code>Accept</code> and <code>WrGpo</code> are high, and at the end of the cycle <code>gporeg</code> takes the value <code>0x0F</code>, which appears on the pins in cycle 2. In the same edge, <code>validreg</code> captures <code>Accept</code>, so <code>ObiRvalid</code> is high in cycle 2 and answers the write. In cycle 4 a read of <code>GPI</code> is accepted. <code>addrreg</code> captures the index, and in cycle 5 the read mux uses it to put the registered input pins on <code>ObiRdata</code>, together with <code>ObiRvalid</code>. Every access takes one cycle of address phase, and its response follows one cycle later.</p>
+</section>
+<section id="the-complete-gpio" class="level3" data-number="16.3.8">
+<h3 data-number="16.3.8" class="anchored" data-anchor-id="the-complete-gpio"><span class="header-section-number">16.3.8</span> The complete GPIO</h3>
+<div id="fig-gpio-slave" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-gpio-slave-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/gpio-slave.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-gpio-slave-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;16.3: The GPIO peripheral. The OBI slave interface on top produces <code>ObiRvalid</code>, <code>WeQ</code>, and <code>AddrQ</code>. The write path decodes <code>WrGpo</code> and loads the output register <code>gporeg</code>, which drives the pins. The input pins are registered in <code>gpireg</code>. The read mux selects one of the two registers with <code>AddrQ</code> in the response phase.
+</figcaption>
+</figure>
+</div>
+<p><a href="#fig-gpio-slave" class="quarto-xref">Figure&nbsp;<span>16.3</span></a> puts the pieces together. It is worth noticing how little of it is specific to the GPIO. The OBI slave interface, the byte mask, and the structure of the read mux will appear unchanged in the timer and in the UART. What changes from one peripheral to the next is the number of registers, and the custom logic behind them.</p>
+</section>
+<section id="the-gpio-driver" class="level3" data-number="16.3.9">
+<h3 data-number="16.3.9" class="anchored" data-anchor-id="the-gpio-driver"><span class="header-section-number">16.3.9</span> The GPIO driver</h3>
+<div class="sourceCode" id="cb5"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#define REG32</span><span class="op">(</span><span class="pp">addr</span><span class="op">)</span><span class="pp"> </span><span class="op">(*(</span><span class="dt">volatile</span><span class="pp"> </span><span class="dt">uint32_t</span><span class="pp"> </span><span class="op">*)(</span><span class="pp">addr</span><span class="op">))</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#define GPIO_BASE   </span><span class="bn">0x20002000</span><span class="bu">u</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="pp">#define GPIO_OUT    </span>REG32<span class="op">(</span><span class="pp">GPIO_BASE </span><span class="op">+</span><span class="pp"> </span><span class="bn">0x00</span><span class="op">)</span><span class="pp">  </span><span class="co">/* drives the pins, reads back */</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="pp">#define GPIO_IN     </span>REG32<span class="op">(</span><span class="pp">GPIO_BASE </span><span class="op">+</span><span class="pp"> </span><span class="bn">0x04</span><span class="op">)</span><span class="pp">  </span><span class="co">/* registered input pins */</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span> <span class="kw">inline</span> <span class="dt">void</span>     gpio_write<span class="op">(</span><span class="dt">uint32_t</span> value<span class="op">)</span> <span class="op">{</span> GPIO_OUT <span class="op">=</span> value<span class="op">;</span> <span class="op">}</span></span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span> <span class="kw">inline</span> <span class="dt">uint32_t</span> gpio_read_in<span class="op">(</span><span class="dt">void</span><span class="op">)</span>         <span class="op">{</span> <span class="cf">return</span> GPIO_IN<span class="op">;</span> <span class="op">}</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The driver of the GPIO is two lines, in <code>sw/bsp/hipv.h</code> and <code>sw/bsp/bsp.h</code>. The macro <code>REG32</code> turns an address into a pointer to a 32-bit word and dereferences it, so <code>GPIO_OUT = value</code> compiles to a <code>sw</code> to <code>0x2000_2000</code>, and reading <code>GPIO_IN</code> compiles to a <code>lw</code> from <code>0x2000_2004</code>. The qualifier <code>volatile</code> is essential. It tells the compiler that every access has an effect outside the program, so it must not merge two stores into one, keep a loaded value in a register, or remove a store whose value is never read. Without it, a loop that polls an input could be compiled into a loop that never looks at the bus again.</p>
+<p>The header mirrors the address map of <code>hipv_soc_pkg</code> and the register maps of the peripherals. The two must be kept in step by hand. A mismatch is silent: the program simply writes to an address that the hardware does not answer as expected.</p>
+</section>
+</section>
+<section id="timer-more-registers-and-a-counter" class="level2" data-number="16.4">
+<h2 data-number="16.4" class="anchored" data-anchor-id="timer-more-registers-and-a-counter"><span class="header-section-number">16.4</span> Timer: more registers and a counter</h2>
+<section id="what-changes-from-the-gpio" class="level3" data-number="16.4.1">
+<h3 data-number="16.4.1" class="anchored" data-anchor-id="what-changes-from-the-gpio"><span class="header-section-number">16.4.1</span> What changes from the GPIO</h3>
+<p>The timer is the second step. Its OBI slave interface is the same as the one of the GPIO, line for line. What is new is real custom logic: a 64-bit counter that counts clock cycles, and a comparator that signals when the counter reaches a programmed value. The timer has five registers instead of two, some of them are read-only, and the counter is wider than one bus word, which raises a question for the software. The region of the timer starts at <code>TIMER_BASE = 0x2000_1000</code>.</p>
+<p>A cycle counter is the basis of every delay and every time measurement in a program. Our core has no <code>mcycle</code> CSR, and the timer fills this gap. Its compare output is also the future source of the machine-timer interrupt, once the core supports traps.</p>
+</section>
+<section id="register-map-of-the-timer" class="level3" data-number="16.4.2">
+<h3 data-number="16.4.2" class="anchored" data-anchor-id="register-map-of-the-timer"><span class="header-section-number">16.4.2</span> Register map of the timer</h3>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Offset</th>
+<th>Name</th>
+<th>Access</th>
+<th>Function</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>0x00</code></td>
+<td><code>CONF</code></td>
+<td>read/write</td>
+<td>bit 0 enables counting, bit 1 holds the counter at zero</td>
+</tr>
+<tr class="even">
+<td><code>0x04</code></td>
+<td><code>COUNT_LO</code></td>
+<td>read-only</td>
+<td>bits 31:0 of the counter</td>
+</tr>
+<tr class="odd">
+<td><code>0x08</code></td>
+<td><code>COUNT_HI</code></td>
+<td>read-only</td>
+<td>bits 63:32 of the counter</td>
+</tr>
+<tr class="even">
+<td><code>0x0C</code></td>
+<td><code>CMP_LO</code></td>
+<td>read/write</td>
+<td>bits 31:0 of the compare value</td>
+</tr>
+<tr class="odd">
+<td><code>0x10</code></td>
+<td><code>CMP_HI</code></td>
+<td>read/write</td>
+<td>bits 63:32 of the compare value</td>
+</tr>
+</tbody>
+</table>
+<p>A read-only register has no write enable. A store to <code>COUNT_LO</code> is still accepted and still gets its response, because the contract requires it, but it changes nothing. Software cannot set the counter. It can only clear it through <code>CONF</code>.</p>
+</section>
+<section id="writable-registers" class="level3" data-number="16.4.3">
+<h3 data-number="16.4.3" class="anchored" data-anchor-id="writable-registers"><span class="header-section-number">16.4.3</span> Writable registers</h3>
+<div class="sourceCode" id="cb6"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> ByteMask    = {{<span class="dv">8</span>{ObiBe[<span class="dv">3</span>]}}, {<span class="dv">8</span>{ObiBe[<span class="dv">2</span>]}}, {<span class="dv">8</span>{ObiBe[<span class="dv">1</span>]}}, {<span class="dv">8</span>{ObiBe[<span class="dv">0</span>]}}};</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> MaskedWdata = ObiWdata &amp; ByteMask;</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> WrConf  = Accept &amp; ObiWe &amp; (ObiAddr[<span class="dv">6</span>:<span class="dv">2</span>] == CONF);</span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> WrCmpLo = Accept &amp; ObiWe &amp; (ObiAddr[<span class="dv">6</span>:<span class="dv">2</span>] == CMPLO);</span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> WrCmpHi = Accept &amp; ObiWe &amp; (ObiAddr[<span class="dv">6</span>:<span class="dv">2</span>] == CMPHI);</span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>  flopenr #(<span class="dv">32</span>) confreg<span class="dt">(.clk</span>(clk),<span class="dt"> .reset</span>(reset),<span class="dt"> .en</span>(WrConf),</span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>                        .D(MaskedWdata),<span class="dt"> .Q</span>(Conf));</span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>  flopenr #(<span class="dv">32</span>) cmploreg<span class="dt">(.clk</span>(clk),<span class="dt"> .reset</span>(reset),<span class="dt"> .en</span>(WrCmpLo),</span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>                          .D(MaskedWdata),<span class="dt"> .Q</span>(CmpLo));</span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>  flopenr #(<span class="dv">32</span>) cmphireg<span class="dt">(.clk</span>(clk),<span class="dt"> .reset</span>(reset),<span class="dt"> .en</span>(WrCmpHi),</span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a>                         .D(MaskedWdata),<span class="dt"> .Q</span>(CmpHi));</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The write decoder grows by one line for each writable register. Each line is the same expression as <code>WrGpo</code>, with a different index, and each enable loads one <code>flopenr</code>. Read-only registers are read-only simply because there is no line for them. Comparing this with the GPIO shows the scaling rule of the wrapper: a new register costs one decoder line, one flip-flop instance, and one <code>case</code> item in the read mux.</p>
+</section>
+<section id="counter-and-compare" class="level3" data-number="16.4.4">
+<h3 data-number="16.4.4" class="anchored" data-anchor-id="counter-and-compare"><span class="header-section-number">16.4.4</span> Counter and compare</h3>
+<div class="sourceCode" id="cb7"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>  <span class="co">// Conf[0] enables counting, Conf[1] holds the counter in reset</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>  counter #(<span class="dv">64</span>) cnt<span class="dt">(.clk</span>(clk),<span class="dt"> .reset</span>(reset | Conf[<span class="dv">1</span>]),<span class="dt"> .en</span>(Conf[<span class="dv">0</span>]),</span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>                    .Count(Count));</span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> Overflow = (Count &gt;= {CmpHi, CmpLo});</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div id="fig-timer-slave" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-timer-slave-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/timer-slave.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-timer-slave-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;16.4: The timer peripheral. <code>Conf</code> enables and clears the 64-bit counter. The comparator compares the count with the 64-bit compare value and drives the <code>Overflow</code> level. The read mux returns any of the five registers. The OBI slave interface and the write decoder are the same as in the GPIO and are not shown.
+</figcaption>
+</figure>
+</div>
+<p>The custom logic is two lines (<a href="#fig-timer-slave" class="quarto-xref">Figure&nbsp;<span>16.4</span></a>). The counter is an instance of the generic <code>counter</code> from <code>rtl/generic</code>. Bit 0 of <code>CONF</code> is its enable, and bit 1 is ORed into its reset, so the counter is held at zero for as long as the bit is set. Clearing the counter is therefore a write of <code>CONF = 2</code> followed by a write of <code>CONF = 1</code>, which releases the clear and starts counting.</p>
+<p>The comparator produces <code>Overflow</code>, which is high whenever the count has reached the 64-bit compare value. It is a level, not a sticky flag: it stays high as long as the condition holds, and nothing has to clear it. Both compare registers reset to zero, so <code>Overflow</code> is asserted right out of reset, before the program has done anything. Software must program the compare value before it relies on the output. In the SoC, <code>Overflow</code> leaves the chip as <code>TimerOverflow</code> and lights an LED on the board. Once the core has interrupts, it will be the machine-timer interrupt request.</p>
+<p>The standalone version of this timer, from which the HIPV one was derived, had a subtle bug here. Its counter had a separate clear input that was never connected, so it floated. The generic counter has no such input, and the clear goes through the reset, which leaves nothing unconnected.</p>
+</section>
+<section id="read-path-of-the-timer" class="level3" data-number="16.4.5">
+<h3 data-number="16.4.5" class="anchored" data-anchor-id="read-path-of-the-timer"><span class="header-section-number">16.4.5</span> Read path of the timer</h3>
+<div class="sourceCode" id="cb8"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">always_comb</span> <span class="kw">begin</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>    ObiRdata = '<span class="dv">0</span>;</span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> (ObiRvalid &amp; ~WeQ)</span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>      <span class="kw">case</span> (AddrQ)</span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>        CONF:    ObiRdata = Conf;</span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>        COUNTLO: ObiRdata = Count[<span class="dv">31</span>:<span class="dv">0</span>];</span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>        COUNTHI: ObiRdata = Count[<span class="dv">63</span>:<span class="dv">32</span>];</span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>        CMPLO:   ObiRdata = CmpLo;</span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>        CMPHI:   ObiRdata = CmpHi;</span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a>        <span class="kw">default</span>: ObiRdata = '<span class="dv">0</span>;</span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>      <span class="kw">endcase</span></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a>  <span class="kw">end</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The read mux has five items, and the 64-bit values appear as two words each. A 32-bit processor reads the counter with two loads, and the loads happen in different cycles, while the counter keeps running. This is a problem that the hardware leaves to the software.</p>
+</section>
+<section id="reading-a-64-bit-counter" class="level3" data-number="16.4.6">
+<h3 data-number="16.4.6" class="anchored" data-anchor-id="reading-a-64-bit-counter"><span class="header-section-number">16.4.6</span> Reading a 64-bit counter</h3>
+<div class="sourceCode" id="cb9"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint64_t</span> timer_get<span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>    <span class="co">/* Re-read the high word to detect a carry between the two reads. */</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> hi  <span class="op">=</span> TIMER_COUNT_HI<span class="op">;</span></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> lo  <span class="op">=</span> TIMER_COUNT_LO<span class="op">;</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> hi2 <span class="op">=</span> TIMER_COUNT_HI<span class="op">;</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>hi <span class="op">!=</span> hi2<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>        lo <span class="op">=</span> TIMER_COUNT_LO<span class="op">;</span>            <span class="co">/* low word wrapped, re-read it */</span></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>        hi <span class="op">=</span> hi2<span class="op">;</span></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="op">((</span><span class="dt">uint64_t</span><span class="op">)</span>hi <span class="op">&lt;&lt;</span> <span class="dv">32</span><span class="op">)</span> <span class="op">|</span> lo<span class="op">;</span></span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>Suppose the counter is at <code>0x0000_0000_FFFF_FFFE</code> when the program reads <code>COUNT_HI</code> and gets zero. A few cycles later it reads <code>COUNT_LO</code>, but in the meantime the low word has wrapped, and it gets <code>0x0000_0002</code>. The program assembles <code>0x0000_0000_0000_0002</code>, while the true value is <code>0x0000_0001_0000_0002</code>. The result is wrong by 2<sup>32</sup> cycles, more than a minute at 50 MHz, and it happens rarely enough to survive testing. A value that is read in parts and changes between the reads is called <em>torn</em>.</p>
+<p><code>timer_get</code> avoids the torn read in software. It reads the high word, the low word, and the high word again. If both high words agree, no carry happened between them, and the low word belongs to them. If they differ, the low word has just wrapped, so the function reads it again and pairs it with the second high word. The same problem could be solved in hardware: a read of <code>COUNT_LO</code> could latch the high word into a shadow register, which a following read of <code>COUNT_HI</code> returns. This costs 32 flip-flops and makes the order of the reads part of the register map. HIPV keeps the hardware simple and solves it in the driver.</p>
+</section>
+<section id="timer-driver" class="level3" data-number="16.4.7">
+<h3 data-number="16.4.7" class="anchored" data-anchor-id="timer-driver"><span class="header-section-number">16.4.7</span> Timer driver</h3>
+<div class="sourceCode" id="cb10"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> timer_start<span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>    <span class="co">/* compare first: Overflow is a level and the compare resets to 0 */</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>    TIMER_CMP_LO <span class="op">=</span> <span class="bn">0xFFFFFFFF</span><span class="bu">u</span><span class="op">;</span></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>    TIMER_CMP_HI <span class="op">=</span> <span class="bn">0xFFFFFFFF</span><span class="bu">u</span><span class="op">;</span></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>    TIMER_CONF   <span class="op">=</span> TIMER_CONF_CLEAR<span class="op">;</span>    <span class="co">/* clear the counter */</span></span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>    TIMER_CONF   <span class="op">=</span> TIMER_CONF_ENABLE<span class="op">;</span>   <span class="co">/* and run */</span></span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> delay_cycles<span class="op">(</span><span class="dt">uint32_t</span> cycles<span class="op">)</span></span>
+<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint64_t</span> target <span class="op">=</span> timer_get<span class="op">()</span> <span class="op">+</span> cycles<span class="op">;</span></span>
+<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">while</span> <span class="op">(</span>timer_get<span class="op">()</span> <span class="op">&lt;</span> target<span class="op">)</span></span>
+<span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a>        <span class="op">;</span></span>
+<span id="cb10-15"><a href="#cb10-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p><code>timer_start</code> follows the rules of the register map. It first moves the compare value to the maximum, so that <code>Overflow</code> drops, then clears the counter, and finally enables it. <code>delay_cycles</code> is a busy wait: it computes the target count and polls the counter until it gets there. With the SoC clock of 50 MHz, <code>delay_cycles(50000000)</code> waits one second. This is how the <code>blink</code> example walks a light across the LEDs. Polling wastes the processor while it waits, but without interrupts it is the only option.</p>
+</section>
+</section>
+<section id="uart-a-peripheral-that-takes-time" class="level2" data-number="16.5">
+<h2 data-number="16.5" class="anchored" data-anchor-id="uart-a-peripheral-that-takes-time"><span class="header-section-number">16.5</span> UART: a peripheral that takes time</h2>
+<section id="why-the-uart-is-different" class="level3" data-number="16.5.1">
+<h3 data-number="16.5.1" class="anchored" data-anchor-id="why-the-uart-is-different"><span class="header-section-number">16.5.1</span> Why the UART is different</h3>
+<p>In the GPIO and the timer, a register access <em>is</em> the operation. Writing <code>GPO</code> changes the pins in the next cycle, and reading <code>COUNT_LO</code> returns the count at once. The UART is different. Sending a byte means sending a whole frame on a serial line, bit by bit. At 19200 baud a frame of ten bits takes about half a millisecond, which is about 26 000 cycles of the 50 MHz SoC clock. The bus access that starts the transfer takes one cycle.</p>
+<p>This mismatch raises two questions. What happens if the software writes the next byte before the line is free? And what happens to a received byte while the software is busy with something else? The answer is the same in both directions: a buffer between the bus and the serial engine, and a status register that tells the software whether the buffer can be used. The UART is the first peripheral where the custom logic and the bus run at very different speeds. Its region starts at <code>UART_BASE = 0x2000_0000</code>.</p>
+</section>
+<section id="the-uart-frame" class="level3" data-number="16.5.2">
+<h3 data-number="16.5.2" class="anchored" data-anchor-id="the-uart-frame"><span class="header-section-number">16.5.2</span> The UART frame</h3>
+<div id="fig-uart-frame" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-uart-frame-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/waves/uart_frame.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-uart-frame-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;16.5: One 8N1 frame. The line idles high. A low start bit marks the beginning, the eight data bits follow with the least significant bit first, and a high stop bit ends the frame. The byte is <code>0x41</code>, the letter A.
+</figcaption>
+</figure>
+</div>
+<p>The universal asynchronous receiver-transmitter (UART) sends bytes over a single wire in each direction, without a shared clock. The line idles high. A frame begins with a start bit, a low level for one bit period, which tells the receiver that a byte follows. The eight data bits come next, the least significant bit first, and a high stop bit ends the frame and returns the line to the idle level (<a href="#fig-uart-frame" class="quarto-xref">Figure&nbsp;<span>16.5</span></a>). This format, eight data bits, no parity, and one stop bit, is called 8N1.</p>
+<p>Without a shared clock, both sides must agree in advance on the duration of one bit, given as the baud rate in bits per second. The hardware measures the bit period in clock cycles. With the 50 MHz SoC clock and 19200 baud, a bit lasts 50 000 000 / 19 200 ≈ 2604 cycles. The driver rounds this down to a multiple of 16, to 2592, for a reason that we explain with the receiver. The error is 0.16 percent, far below what a UART tolerates.</p>
+</section>
+<section id="the-transmitter-uarttx" class="level3" data-number="16.5.3">
+<h3 data-number="16.5.3" class="anchored" data-anchor-id="the-transmitter-uarttx"><span class="header-section-number">16.5.3</span> The transmitter: <code>uarttx</code></h3>
+<div id="fig-uarttx" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-uarttx-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/uarttx.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-uarttx-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;16.6: Inside <code>uarttx</code>. The baud rate generator gives one <code>Tick</code> per bit period. The shift register holds the byte and presents its least significant bit as <code>SerialBit</code>. The control FSM sequences the frame and drives the serial line <code>Tx</code> from a register.
+</figcaption>
+</figure>
+</div>
+<p>The transmitter is the design that we built in the laboratory, merged into one file with the same hierarchy (<a href="#fig-uarttx" class="quarto-xref">Figure&nbsp;<span>16.6</span></a>). The baud rate generator <code>baudgen</code> counts clock cycles from zero to <code>Limit - 1</code> and raises <code>Tick</code> for one cycle at the end of every bit period. In the lab, <code>Limit</code> was a parameter. In the SoC it is an input, driven by the <code>SPEED</code> register, so the software chooses the baud rate. The shift register <code>shiftreg</code> loads the byte and shifts it towards bit 0 after every data bit, so its output, <code>Q[0]</code>, is always the next bit to send.</p>
+<p>The control FSM <code>uarttxctrl</code> has four states. IDLE waits for <code>Start</code> and loads the shift register. START, DATA, and STOP each last one bit period, counted by <code>Tick</code>, and DATA repeats eight times. The serial line is driven from a register, so it never glitches, and it resets to one, the idle level. At the end of the stop bit, <code>Done</code> pulses for one cycle. This pulse is what the bus side of the UART will listen to.</p>
+</section>
+<section id="the-receiver-uartrx" class="level3" data-number="16.5.4">
+<h3 data-number="16.5.4" class="anchored" data-anchor-id="the-receiver-uartrx"><span class="header-section-number">16.5.4</span> The receiver: <code>uartrx</code></h3>
+<p>The receiver has a harder job, because it does not know when a frame starts. It <strong>oversamples</strong> the line: it looks at it 16 times per bit period. <code>uartrx</code> reuses <code>baudgen</code> with <code>Limit &gt;&gt; 4</code>, so it gets a tick every sixteenth of a bit. This is why the driver keeps <code>SPEED</code> a multiple of 16: the shift divides it exactly.</p>
+<p>The FSM of the receiver has the same four states as the transmitter, with a different meaning. In IDLE, the baud generator is held cleared, and the FSM waits for the line to go low, the falling edge of a start bit. In START it counts eight ticks, which brings it to the middle of the start bit. From there, every 16 ticks fall in the middle of the next bit, so in DATA the FSM samples the line every 16 ticks and shifts the bit into the serial-in register <code>shiftin</code>, eight times. STOP waits through the stop bit and pulses <code>Done</code>, and the byte is ready on <code>Data</code>. Sampling in the middle of every bit gives the most tolerance against a difference between the clocks of the two sides. Holding the baud generator cleared in IDLE aligns its ticks with the start bit, without a separate synchronization step.</p>
+</section>
+<section id="buffers-between-the-bus-and-the-line" class="level3" data-number="16.5.5">
+<h3 data-number="16.5.5" class="anchored" data-anchor-id="buffers-between-the-bus-and-the-line"><span class="header-section-number">16.5.5</span> Buffers between the bus and the line</h3>
+<div class="sourceCode" id="cb11"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="kw">module</span> interface_circuit #(<span class="kw">parameter</span> DATA_WIDTH = <span class="dv">8</span>) (</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">input</span>  <span class="kw">logic</span>                  clock, reset,</span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">input</span>  <span class="kw">logic</span> [DATA_WIDTH<span class="dv">-1</span>:<span class="dv">0</span>] r_input,</span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">input</span>  <span class="kw">logic</span>                  write_req,   <span class="co">// fill the buffer</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">input</span>  <span class="kw">logic</span>                  read_req,    <span class="co">// empty the buffer</span></span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">output</span> <span class="kw">logic</span>                  rx_empty,</span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">output</span> <span class="kw">logic</span> [DATA_WIDTH<span class="dv">-1</span>:<span class="dv">0</span>] r_out);</span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a>    flopenr #(DATA_WIDTH) one_word_buffer<span class="dt">(.clk</span>(clock),<span class="dt"> .reset</span>(reset),</span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a>        .en(write_req),<span class="dt"> .D</span>(r_input),<span class="dt"> .Q</span>(r_out));</span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">logic</span> counter;   <span class="co">// 1: the buffer holds a word</span></span>
+<span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">always_ff</span> @(<span class="kw">posedge</span> clock)</span>
+<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> (reset)          counter &lt;= <span class="dv">0</span>;</span>
+<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a>        <span class="kw">else</span> <span class="kw">if</span> (write_req) counter &lt;= <span class="dv">1</span>;</span>
+<span id="cb11-16"><a href="#cb11-16" aria-hidden="true" tabindex="-1"></a>        <span class="kw">else</span> <span class="kw">if</span> (read_req)  counter &lt;= <span class="dv">0</span>;</span>
+<span id="cb11-17"><a href="#cb11-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-18"><a href="#cb11-18" aria-hidden="true" tabindex="-1"></a>    <span class="kw">assign</span> rx_empty = counter == <span class="dv">0</span>;</span>
+<span id="cb11-19"><a href="#cb11-19" aria-hidden="true" tabindex="-1"></a><span class="kw">endmodule</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The buffer is the <code>interface_circuit</code> from the FPRO UART of earlier years: a register that holds one word, and a flag that says whether the word is there. A write request stores the word and sets the flag, and a read request clears it. The output <code>rx_empty</code> is the inverted flag. If both requests come in the same cycle, the write wins, so a new word is never lost.</p>
+<p>The UART uses two copies of it, one in each direction. The TX buffer is filled by the bus and emptied by the transmitter when it finishes a frame. The RX buffer is filled by the receiver when a frame arrives and emptied by the bus when the software reads the byte. In both cases the flag is exactly what the software needs to know: is there room for the next byte, and is there a byte to read.</p>
+<p>A buffer of one word is the smallest possible FIFO. If the software does not read a received byte before the next one arrives, the new byte overwrites it. A deeper FIFO, built from a small RAM, would tolerate longer pauses, and it is a natural extension of the design.</p>
+</section>
+<section id="register-map-of-the-uart" class="level3" data-number="16.5.6">
+<h3 data-number="16.5.6" class="anchored" data-anchor-id="register-map-of-the-uart"><span class="header-section-number">16.5.6</span> Register map of the UART</h3>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Offset</th>
+<th>Name</th>
+<th>Access</th>
+<th>Function</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>0x00</code></td>
+<td><code>CONF</code></td>
+<td>read/write</td>
+<td>reserved: stored and read back, no effect in this version</td>
+</tr>
+<tr class="even">
+<td><code>0x04</code></td>
+<td><code>SPEED</code></td>
+<td>read/write</td>
+<td>bit period in clock cycles, the <code>Limit</code> of both directions</td>
+</tr>
+<tr class="odd">
+<td><code>0x08</code></td>
+<td><code>TX</code></td>
+<td>read/write</td>
+<td>a write sends the byte in bits 7:0, a read returns the last byte written</td>
+</tr>
+<tr class="even">
+<td><code>0x0C</code></td>
+<td><code>RX</code></td>
+<td>read-only</td>
+<td>the received byte. A read removes it from the buffer</td>
+</tr>
+<tr class="odd">
+<td><code>0x10</code></td>
+<td><code>STATUS</code></td>
+<td>read-only</td>
+<td>bit 1: a received byte is available, bit 0: the transmitter is free</td>
+</tr>
+</tbody>
+</table>
+<p>Two registers have side effects. A write of <code>TX</code> does not only store a value, it starts a transmission. A read of <code>RX</code> does not only return a value, it empties the buffer, so a second read returns the same byte with the flag cleared. Side effects on reads are common in peripherals, and they are the reason why the driver must read such a register exactly once, and why <code>volatile</code> matters.</p>
+</section>
+<section id="inside-the-uart" class="level3" data-number="16.5.7">
+<h3 data-number="16.5.7" class="anchored" data-anchor-id="inside-the-uart"><span class="header-section-number">16.5.7</span> Inside the UART</h3>
+<div id="fig-uart-slave" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-uart-slave-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/uart-slave.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-uart-slave-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;16.7: The UART peripheral. A write of <code>TX</code> loads the TX buffer, and one cycle later <code>TxStartQ</code> starts the transmitter, which empties the buffer with <code>TxDone</code> at the end of the frame. The receiver loads the RX buffer, and a read of <code>RX</code> empties it. <code>SPEED</code> sets the bit period of both directions, and <code>STATUS</code> reports the two buffer flags. The OBI slave interface is the same as in the GPIO and is not shown.
+</figcaption>
+</figure>
+</div>
+</section>
+<section id="wrapping-the-serial-engine" class="level3" data-number="16.5.8">
+<h3 data-number="16.5.8" class="anchored" data-anchor-id="wrapping-the-serial-engine"><span class="header-section-number">16.5.8</span> Wrapping the serial engine</h3>
+<div class="sourceCode" id="cb12"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> WrConf  = Accept &amp; ObiWe &amp; (ObiAddr[<span class="dv">6</span>:<span class="dv">2</span>] == CONF);</span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> WrSpeed = Accept &amp; ObiWe &amp; (ObiAddr[<span class="dv">6</span>:<span class="dv">2</span>] == SPEED);</span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> WrTx    = Accept &amp; ObiWe &amp; (ObiAddr[<span class="dv">6</span>:<span class="dv">2</span>] == TXREG);</span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>  <span class="co">// TX buffer: loaded by a write, emptied when the transmitter is done</span></span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>  interface_circuit #<span class="dt">(.DATA_WIDTH</span>(<span class="dv">32</span>)) txbuf(</span>
+<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a>    .clock(clk),<span class="dt"> .reset</span>(reset),<span class="dt"> .r_input</span>(ObiWdata),</span>
+<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a>    .write_req(WrTx),<span class="dt"> .read_req</span>(TxDone),</span>
+<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>    .rx_empty(TxEmpty),<span class="dt"> .r_out</span>(TxData));</span>
+<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a>  <span class="co">// RX buffer: loaded by the receiver, emptied by a read of RX</span></span>
+<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a>  interface_circuit #<span class="dt">(.DATA_WIDTH</span>(<span class="dv">32</span>)) rxbuf(</span>
+<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a>    .clock(clk),<span class="dt"> .reset</span>(reset),<span class="dt"> .r_input</span>({<span class="bn">24'b0</span>, RxByte}),</span>
+<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a>    .write_req(RxDone),<span class="dt"> .read_req</span>(RdRx),</span>
+<span id="cb12-15"><a href="#cb12-15" aria-hidden="true" tabindex="-1"></a>    .rx_empty(RxEmpty),<span class="dt"> .r_out</span>(RxData));</span>
+<span id="cb12-16"><a href="#cb12-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-17"><a href="#cb12-17" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> Status = {<span class="bn">30'b0</span>, ~RxEmpty, TxEmpty};</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The write decoder has the familiar form. <code>WrConf</code> and <code>WrSpeed</code> load plain registers, and <code>WrTx</code> fills the TX buffer with the write data. The transmitter’s <code>Done</code>, called <code>TxDone</code> here, empties the buffer at the end of the stop bit, so <code>TxEmpty</code> returns to one only when the line is free again. In the other direction, the receiver’s <code>Done</code> fills the RX buffer with the received byte, and <code>RdRx</code>, the read of <code>RX</code>, empties it. <code>STATUS</code> collects the two flags. Bit 1 is the inverted <code>RxEmpty</code>, so that a one means “data available” in both bits of the register: the transmitter is free, a byte is there.</p>
+<p>The bus side of the UART still takes one cycle per access. It never waits for the serial line. The waiting is moved to the software, which reads <code>STATUS</code> before it writes <code>TX</code> or reads <code>RX</code>.</p>
+</section>
+<section id="reading-rx-the-pop-in-the-response-phase" class="level3" data-number="16.5.9">
+<h3 data-number="16.5.9" class="anchored" data-anchor-id="reading-rx-the-pop-in-the-response-phase"><span class="header-section-number">16.5.9</span> Reading RX: the pop in the response phase</h3>
+<div class="sourceCode" id="cb13"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>  <span class="co">// Reading RX pops the buffer. The pop is done in the response phase,</span></span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>  <span class="co">// together with the data being returned, so a byte arriving in the</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>  <span class="co">// address-phase cycle cannot replace the byte being read.</span></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> RdRx = ObiRvalid &amp; ~WeQ &amp; (AddrQ == RXREG);</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>A read side effect raises a question of timing. The read mux returns <code>RxData</code> in the response phase, so the pop must happen in that cycle too, and <code>RdRx</code> is formed from the response signals and the captured index, not from the live bus. Consider what would go wrong if the pop happened in the address phase. The flag would be cleared at the end of the address phase. If the receiver finished a byte in the same cycle, the write request would win, the buffer would be refilled, and the response phase would return the new byte. The old byte would be lost, and the new one would still be marked as available and read a second time. Popping in the response phase ties the side effect to the data that is actually returned. The general rule is worth remembering: a side effect of a read belongs to the cycle in which the data leaves the slave.</p>
+</section>
+<section id="starting-the-transmitter-one-cycle-late" class="level3" data-number="16.5.10">
+<h3 data-number="16.5.10" class="anchored" data-anchor-id="starting-the-transmitter-one-cycle-late"><span class="header-section-number">16.5.10</span> Starting the transmitter one cycle late</h3>
+<div class="sourceCode" id="cb14"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a>  <span class="co">// tx_start is delayed by one cycle: the TX buffer and the FSM's data</span></span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>  <span class="co">// latch both fire on the write edge</span></span>
+<span id="cb14-3"><a href="#cb14-3" aria-hidden="true" tabindex="-1"></a>  flopenr #(<span class="dv">1</span>) txstartreg<span class="dt">(.clk</span>(clk),<span class="dt"> .reset</span>(reset),<span class="dt"> .en</span>(<span class="bn">1'b1</span>),</span>
+<span id="cb14-4"><a href="#cb14-4" aria-hidden="true" tabindex="-1"></a>                          .D(WrTx),<span class="dt"> .Q</span>(TxStartQ));</span>
+<span id="cb14-5"><a href="#cb14-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb14-6"><a href="#cb14-6" aria-hidden="true" tabindex="-1"></a>  uart_system uart_inst(</span>
+<span id="cb14-7"><a href="#cb14-7" aria-hidden="true" tabindex="-1"></a>    .clock(clk),<span class="dt"> .reset</span>(reset),<span class="dt"> .limit</span>(Speed),</span>
+<span id="cb14-8"><a href="#cb14-8" aria-hidden="true" tabindex="-1"></a>    .tx_start(TxStartQ),<span class="dt"> .rx_start</span>(<span class="bn">1'b1</span>),</span>
+<span id="cb14-9"><a href="#cb14-9" aria-hidden="true" tabindex="-1"></a>    .data_in(TxData[<span class="dv">7</span>:<span class="dv">0</span>]),<span class="dt"> .tx</span>(Tx),<span class="dt"> .tx_done</span>(TxDone),</span>
+<span id="cb14-10"><a href="#cb14-10" aria-hidden="true" tabindex="-1"></a>    .rx(Rx),<span class="dt"> .data_out</span>(RxByte),<span class="dt"> .rx_done</span>(RxDone));</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div id="fig-uart-txstart" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-uart-txstart-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/waves/uart_txstart.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-uart-txstart-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;16.8: Why <code>tx_start</code> is delayed. The write of <code>0xA3</code> fills the TX buffer at the edge that ends cycle 1. If the transmitter were started by <code>WrTx</code> in the same cycle, its <code>Load</code> would capture <code>TxData</code> at that same edge, before the buffer has changed, and it would send the old value <code>0x00</code>. Started one cycle later by <code>TxStartQ</code>, it loads the new value.
+</figcaption>
+</figure>
+</div>
+<p>The last detail of the UART is a bug that the testbench found, and it is instructive. In the first version, the transmitter’s <code>Start</code> was driven directly by <code>WrTx</code>. At the end of the write cycle, two things happen on the same clock edge: the TX buffer stores the new byte, and the FSM, seeing <code>Start</code>, loads its shift register from <code>TxData</code>. But at that edge, <code>TxData</code> is still the old content of the buffer. The new value appears only after the edge. The transmitter therefore sent the previous byte every time, and the first frame after reset was <code>0x00</code>. The unit testbench of the UART wrote <code>0xA3</code> and <code>0x5C</code> and received <code>0x00</code> and <code>0xA3</code>.</p>
+<p>The fix is one flip-flop. <code>txstartreg</code> delays <code>WrTx</code> by one cycle, so the FSM starts when the buffer already holds the new byte (<a href="#fig-uart-txstart" class="quarto-xref">Figure&nbsp;<span>16.8</span></a>). The general lesson is that two registers clocked by the same edge cannot pass a value to each other within that edge. If a value is written into one register, any logic that wants the new value must wait for the next cycle.</p>
+</section>
+<section id="uart-driver" class="level3" data-number="16.5.11">
+<h3 data-number="16.5.11" class="anchored" data-anchor-id="uart-driver"><span class="header-section-number">16.5.11</span> UART driver</h3>
+<div class="sourceCode" id="cb15"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> uart_init<span class="op">(</span><span class="dt">uint32_t</span> baud<span class="op">)</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>    <span class="co">/* SPEED is the number of core clocks per bit. The receiver</span></span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a><span class="co">     * oversamples by 16, so keep the divider a multiple of 16. */</span></span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> div <span class="op">=</span> CPU_HZ <span class="op">/</span> baud<span class="op">;</span></span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>div <span class="op">&lt;</span> <span class="dv">16</span><span class="bu">u</span><span class="op">)</span> div <span class="op">=</span> <span class="dv">16</span><span class="bu">u</span><span class="op">;</span></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a>    UART_SPEED <span class="op">=</span> div <span class="op">&amp;</span> <span class="op">~</span><span class="dv">15</span><span class="bu">u</span><span class="op">;</span></span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a>    UART_CONF  <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb15-10"><a href="#cb15-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-11"><a href="#cb15-11" aria-hidden="true" tabindex="-1"></a><span class="dt">void</span> uart_putc<span class="op">(</span><span class="dt">char</span> c<span class="op">)</span></span>
+<span id="cb15-12"><a href="#cb15-12" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb15-13"><a href="#cb15-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">while</span> <span class="op">(!(</span>UART_STATUS <span class="op">&amp;</span> UART_STATUS_TX_EMPTY<span class="op">))</span></span>
+<span id="cb15-14"><a href="#cb15-14" aria-hidden="true" tabindex="-1"></a>        <span class="op">;</span>                       <span class="co">/* wait for the transmit buffer */</span></span>
+<span id="cb15-15"><a href="#cb15-15" aria-hidden="true" tabindex="-1"></a>    UART_TX <span class="op">=</span> <span class="op">(</span><span class="dt">uint8_t</span><span class="op">)</span>c<span class="op">;</span></span>
+<span id="cb15-16"><a href="#cb15-16" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb15-17"><a href="#cb15-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-18"><a href="#cb15-18" aria-hidden="true" tabindex="-1"></a><span class="dt">char</span> uart_getc<span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
+<span id="cb15-19"><a href="#cb15-19" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb15-20"><a href="#cb15-20" aria-hidden="true" tabindex="-1"></a>    <span class="cf">while</span> <span class="op">(!(</span>UART_STATUS <span class="op">&amp;</span> UART_STATUS_RX_AVAIL<span class="op">))</span></span>
+<span id="cb15-21"><a href="#cb15-21" aria-hidden="true" tabindex="-1"></a>        <span class="op">;</span>                       <span class="co">/* wait for a received byte */</span></span>
+<span id="cb15-22"><a href="#cb15-22" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="op">(</span><span class="dt">char</span><span class="op">)(</span>UART_RX <span class="op">&amp;</span> <span class="bn">0xFF</span><span class="bu">u</span><span class="op">);</span></span>
+<span id="cb15-23"><a href="#cb15-23" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The driver turns the register map into three functions. <code>uart_init</code> computes the bit period from the clock frequency <code>CPU_HZ</code> and the baud rate, rounds it down to a multiple of 16 for the receiver, and writes <code>SPEED</code>. <code>uart_putc</code> polls the TX-empty bit of <code>STATUS</code> until the previous frame has finished, then writes the byte to <code>TX</code>. <code>uart_getc</code> polls the data-available bit, then reads <code>RX</code> exactly once, because the read empties the buffer. With these three functions, <code>uart_puts</code> and the small number printing routines of the BSP are plain C.</p>
+<p><code>CPU_HZ</code> must match the clock at which the SoC really runs, 50 MHz on the board. If it does not, every character is garbled. A terminal that shows readable text at exactly twice the configured baud rate is the typical sign that <code>CPU_HZ</code> is half the real clock.</p>
+</section>
+<section id="who-waits-the-bus-or-the-software" class="level3" data-number="16.5.12">
+<h3 data-number="16.5.12" class="anchored" data-anchor-id="who-waits-the-bus-or-the-software"><span class="header-section-number">16.5.12</span> Who waits: the bus or the software?</h3>
+<p>The FPRO UART of earlier years solved the same problem differently. It held <code>gnt</code> low for a write to <code>TX</code> while the TX buffer was full. A store to <code>TX</code> then simply waited in the address phase until the line was free, and the software needed no status register at all. This is perfectly legal OBI, because <code>gnt</code> is exactly the slave’s way to say that it is not ready. But it has a price: while the store waits, the LSU waits, and the whole pipeline is frozen for up to a full frame, half a millisecond. Any other master that wanted the same slave would wait as well.</p>
+<p>The HIPV UART always grants and moves the waiting to the software. The bus is never blocked, and a program can do useful work between two polls of <code>STATUS</code>. The cost is a few instructions in the driver. Once the core has interrupts, the UART can raise one when a buffer becomes ready, and the polling disappears too.</p>
+</section>
+</section>
+<section id="putting-a-slave-into-the-soc" class="level2" data-number="16.6">
+<h2 data-number="16.6" class="anchored" data-anchor-id="putting-a-slave-into-the-soc"><span class="header-section-number">16.6</span> Putting a slave into the SoC</h2>
+<section id="instantiation-in-hipv_soc" class="level3" data-number="16.6.1">
+<h3 data-number="16.6.1" class="anchored" data-anchor-id="instantiation-in-hipv_soc"><span class="header-section-number">16.6.1</span> Instantiation in <code>hipv_soc</code></h3>
+<div class="sourceCode" id="cb16"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a>  gpio #<span class="dt">(.NUM_IN</span>(GPIO_WIDTH),<span class="dt"> .NUM_OUT</span>(GPIO_WIDTH)) gpio(</span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a>    .clk(clk),<span class="dt"> .reset</span>(reset),</span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a>    .ObiReq(SReq[SLAVE_GPIO]),<span class="dt"> .ObiGnt</span>(SGnt[SLAVE_GPIO]),</span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a>    .ObiAddr(SAddr[SLAVE_GPIO*<span class="dv">32</span> +: <span class="dv">32</span>]),<span class="dt"> .ObiWe</span>(SWe[SLAVE_GPIO]),</span>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a>    .ObiBe(SBe[SLAVE_GPIO*<span class="dv">4</span> +: <span class="dv">4</span>]),<span class="dt"> .ObiWdata</span>(SWdata[SLAVE_GPIO*<span class="dv">32</span> +: <span class="dv">32</span>]),</span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a>    .ObiRvalid(SRvalid[SLAVE_GPIO]),<span class="dt"> .ObiRdata</span>(SRdata[SLAVE_GPIO*<span class="dv">32</span> +: <span class="dv">32</span>]),</span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a>    .GpioIn(GpioIn),<span class="dt"> .GpioOut</span>(GpioOut));</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>In the SoC top level, every slave is connected to its slot of the flattened slave ports of the crossbar. The slot is the index from <code>hipv_soc_pkg</code>, here <code>SLAVE_GPIO</code>, and the indexed part selects <code>[SLAVE_GPIO*32 +: 32]</code> pick its slice of the wide vectors, exactly as for the masters in the previous chapter. The instances of the UART and the timer differ only in the index and in the custom-side ports. The index says which slot of the crossbar the slave occupies. Which addresses reach that slot is decided separately, by the address map and the decoder.</p>
+</section>
+<section id="adding-a-new-slave" class="level3" data-number="16.6.2">
+<h3 data-number="16.6.2" class="anchored" data-anchor-id="adding-a-new-slave"><span class="header-section-number">16.6.2</span> Adding a new slave</h3>
+<p>With three examples behind us, adding a fourth slave is routine. The repository describes the procedure in <code>docs/ADDING_A_SLAVE.md</code>, with a PWM generator as the running example:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Step</th>
+<th>File</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>1</td>
+<td><code>config/hipv_soc_pkg.sv</code></td>
+<td>a new slave index, <code>NUM_SLAVES</code> increased, base and size of the region</td>
+</tr>
+<tr class="even">
+<td>2</td>
+<td><code>rtl/interconnect/obi_decoder.sv</code></td>
+<td>one <code>SlaveSel</code> line that compares the upper address bits</td>
+</tr>
+<tr class="odd">
+<td>3</td>
+<td><code>rtl/periph/&lt;name&gt;.sv</code></td>
+<td>the slave itself, built on the pattern of the GPIO</td>
+</tr>
+<tr class="even">
+<td>4</td>
+<td><code>rtl/top/hipv_soc.sv</code></td>
+<td>the instance, connected to its slot</td>
+</tr>
+<tr class="odd">
+<td>5</td>
+<td><code>sw/bsp/hipv.h</code></td>
+<td>the register map, for the software</td>
+</tr>
+</tbody>
+</table>
+<p>The region must have a power-of-two size and be naturally aligned, so that the decoder can recognize it with one comparison of the upper address bits, and it must not overlap an existing region. The crossbar itself needs no change. Its arbiters, multiplexers, and response routing are generated per slave, and their number follows <code>NUM_SLAVES</code> from the package.</p>
+</section>
+<section id="common-mistakes" class="level3" data-number="16.6.3">
+<h3 data-number="16.6.3" class="anchored" data-anchor-id="common-mistakes"><span class="header-section-number">16.6.3</span> Common mistakes</h3>
+<p>Most bugs in a new slave fall into a few classes:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Symptom</th>
+<th>Cause</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>The first store to the slave hangs the core</td>
+<td>the slave never asserts <code>ObiRvalid</code> for writes</td>
+</tr>
+<tr class="even">
+<td>Reads return the wrong register</td>
+<td>the read mux uses the live <code>ObiAddr</code> instead of the captured <code>AddrQ</code></td>
+</tr>
+<tr class="odd">
+<td>The slave works alone but fails behind the crossbar</td>
+<td>it assumes back-to-back accesses, or gives more than one response per request</td>
+</tr>
+<tr class="even">
+<td>The slave is unreachable and reads return zero</td>
+<td><code>NUM_SLAVES</code> was raised, but the <code>SlaveSel</code> line was not added, so the region decodes as unmapped</td>
+</tr>
+<tr class="odd">
+<td>A read of a FIFO-like register returns a value twice or loses one</td>
+<td>the read side effect happens in the address phase instead of the response phase</td>
+</tr>
+</tbody>
+</table>
+<p>Each line of this table is one of the rules of the contract, broken. A unit testbench that checks one response per access, a write followed by a read of every register, and the behaviour of every side effect catches all of them before the slave meets the crossbar.</p>
+</section>
+</section>
+<section id="summary" class="level2" data-number="16.7">
+<h2 data-number="16.7" class="anchored" data-anchor-id="summary"><span class="header-section-number">16.7</span> Summary</h2>
+<p>A slave of the HIPV SoC has a short contract with the crossbar. It gives exactly one response for every accepted request, writes included, it captures what it needs from the address phase, and its grant does not depend on the request. Our peripherals meet the contract with the same small OBI slave interface: a constant grant, a response that is the accepted request delayed by one flip-flop, writes decoded in the address phase, and reads selected in the response phase from the captured register index.</p>
+<p>We built three peripherals on this interface, each one adding one idea. The GPIO showed the pattern with two registers and no custom logic. The timer added real custom logic, read-only registers, and a counter wider than a bus word, which the driver reads without tearing. The UART added a serial engine that is thousands of times slower than the bus. One-word buffers and a status register decouple the two, a read side effect is tied to the response phase, and a one-cycle delay lets the transmitter see the byte that was just written. In every case, the driver is a few lines of C on top of <code>volatile</code> register accesses.</p>
+<p>In the next chapter we turn to the remaining slave behind the crossbar, the memory, and to the memory resources of the FPGA on which it is built.</p>
+
+
+</section>
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const a = window.document.createElement('a');
+      a.classList.add('top-right');
+      a.classList.add('quarto-color-scheme-toggle');
+      a.href = "";
+      a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      a.appendChild(i);
+      window.document.body.appendChild(a);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+        const codeEl = trigger.previousElementSibling.cloneNode(true);
+        for (const childEl of codeEl.children) {
+          if (isCodeAnnotation(childEl)) {
+            childEl.remove();
+          }
+        }
+        return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+<nav class="page-navigation">
+  <div class="nav-page nav-page-previous">
+      <a href="../chapters/07c-hipv-soc.html" class="pagination-link" aria-label="The HIPV SoC">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text"><span class="chapter-number">15</span>&nbsp; <span class="chapter-title">The HIPV SoC</span></span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../chapters/08-memory.html" class="pagination-link" aria-label="Memory on FPGAs">
+        <span class="nav-page-text"><span class="chapter-number">17</span>&nbsp; <span class="chapter-title">Memory on FPGAs</span></span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+
+
+
+
+</body></html>

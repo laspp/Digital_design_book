@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
 
-<title>16&nbsp; Memory — Implementation in SystemVerilog – Designing a RISC-V SoC</title>
+<title>17&nbsp; Memory on FPGAs – Designing a RISC-V SoC</title>
 <style>
 code{white-space: pre-wrap;}
 span.smallcaps{font-variant: small-caps;}
@@ -20,6 +20,41 @@ ul.task-list li input[type="checkbox"] {
   margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
   vertical-align: middle;
 }
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
 </style>
 
 
@@ -31,7 +66,7 @@ ul.task-list li input[type="checkbox"] {
 <script src="../site_libs/quarto-search/quarto-search.js"></script>
 <meta name="quarto:offset" content="../">
 <link href="../chapters/09-cocotb-verification.html" rel="next">
-<link href="../chapters/07c-hipv-soc.html" rel="prev">
+<link href="../chapters/07d-obi-slaves.html" rel="prev">
 <script src="../site_libs/quarto-html/quarto.js" type="module"></script>
 <script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
 <script src="../site_libs/quarto-html/popper.min.js"></script>
@@ -257,7 +292,7 @@ ul.task-list li input[type="checkbox"] {
       <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
         <i class="bi bi-layout-text-sidebar-reverse"></i>
       </button>
-        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../chapters/08-memory.html"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Memory — Implementation in SystemVerilog</span></a></li></ol></nav>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../chapters/08-memory.html"><span class="chapter-number">17</span>&nbsp; <span class="chapter-title">Memory on FPGAs</span></a></li></ol></nav>
         <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
         </a>
       <button type="button" class="btn quarto-search-button" aria-label="Search" onclick="window.quartoOpenSearch();">
@@ -384,20 +419,26 @@ ul.task-list li input[type="checkbox"] {
 </li>
         <li class="sidebar-item">
   <div class="sidebar-item-container"> 
+  <a href="../chapters/07d-obi-slaves.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Peripherals as OBI slaves</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
   <a href="../chapters/08-memory.html" class="sidebar-item-text sidebar-link active">
- <span class="menu-text"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Memory — Implementation in SystemVerilog</span></span></a>
+ <span class="menu-text"><span class="chapter-number">17</span>&nbsp; <span class="chapter-title">Memory on FPGAs</span></span></a>
   </div>
 </li>
         <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="../chapters/09-cocotb-verification.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">17</span>&nbsp; <span class="chapter-title">Verification with CocoTB</span></span></a>
+ <span class="menu-text"><span class="chapter-number">18</span>&nbsp; <span class="chapter-title">Verification with CocoTB</span></span></a>
   </div>
 </li>
         <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="../references.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">18</span>&nbsp; <span class="chapter-title">References</span></span></a>
+ <span class="menu-text"><span class="chapter-number">19</span>&nbsp; <span class="chapter-title">References</span></span></a>
   </div>
 </li>
     </ul>
@@ -410,7 +451,44 @@ ul.task-list li input[type="checkbox"] {
     <h2 id="toc-title">Table of contents</h2>
    
   <ul>
-  <li><a href="#sec-memory" id="toc-sec-memory" class="nav-link active" data-scroll-target="#sec-memory">Memory</a></li>
+  <li><a href="#sec-memory" id="toc-sec-memory" class="nav-link active" data-scroll-target="#sec-memory">Memory on FPGAs</a>
+  <ul class="collapse">
+  <li><a href="#goal-for-this-week" id="toc-goal-for-this-week" class="nav-link" data-scroll-target="#goal-for-this-week"><span class="header-section-number">17.1</span> Goal for this week</a></li>
+  <li><a href="#describing-a-memory" id="toc-describing-a-memory" class="nav-link" data-scroll-target="#describing-a-memory"><span class="header-section-number">17.2</span> Describing a memory</a>
+  <ul class="collapse">
+  <li><a href="#what-defines-a-ram" id="toc-what-defines-a-ram" class="nav-link" data-scroll-target="#what-defines-a-ram"><span class="header-section-number">17.2.1</span> What defines a RAM</a></li>
+  <li><a href="#a-memory-in-systemverilog" id="toc-a-memory-in-systemverilog" class="nav-link" data-scroll-target="#a-memory-in-systemverilog"><span class="header-section-number">17.2.2</span> A memory in SystemVerilog</a></li>
+  </ul></li>
+  <li><a href="#storage-in-an-fpga" id="toc-storage-in-an-fpga" class="nav-link" data-scroll-target="#storage-in-an-fpga"><span class="header-section-number">17.3</span> Storage in an FPGA</a>
+  <ul class="collapse">
+  <li><a href="#three-kinds-of-storage" id="toc-three-kinds-of-storage" class="nav-link" data-scroll-target="#three-kinds-of-storage"><span class="header-section-number">17.3.1</span> Three kinds of storage</a></li>
+  <li><a href="#block-ram-in-detail" id="toc-block-ram-in-detail" class="nav-link" data-scroll-target="#block-ram-in-detail"><span class="header-section-number">17.3.2</span> Block RAM in detail</a></li>
+  <li><a href="#which-storage-for-which-job" id="toc-which-storage-for-which-job" class="nav-link" data-scroll-target="#which-storage-for-which-job"><span class="header-section-number">17.3.3</span> Which storage for which job?</a></li>
+  </ul></li>
+  <li><a href="#inferring-block-ram" id="toc-inferring-block-ram" class="nav-link" data-scroll-target="#inferring-block-ram"><span class="header-section-number">17.4</span> Inferring block RAM</a>
+  <ul class="collapse">
+  <li><a href="#single-port-ram" id="toc-single-port-ram" class="nav-link" data-scroll-target="#single-port-ram"><span class="header-section-number">17.4.1</span> Single-port RAM</a></li>
+  <li><a href="#read-during-write" id="toc-read-during-write" class="nav-link" data-scroll-target="#read-during-write"><span class="header-section-number">17.4.2</span> Read during write</a></li>
+  <li><a href="#simple-and-true-dual-port-ram" id="toc-simple-and-true-dual-port-ram" class="nav-link" data-scroll-target="#simple-and-true-dual-port-ram"><span class="header-section-number">17.4.3</span> Simple and true dual-port RAM</a></li>
+  <li><a href="#true-dual-port-ram" id="toc-true-dual-port-ram" class="nav-link" data-scroll-target="#true-dual-port-ram"><span class="header-section-number">17.4.4</span> True dual-port RAM</a></li>
+  <li><a href="#initialization-from-a-file" id="toc-initialization-from-a-file" class="nav-link" data-scroll-target="#initialization-from-a-file"><span class="header-section-number">17.4.5</span> Initialization from a file</a></li>
+  <li><a href="#asynchronous-read-not-a-block-ram" id="toc-asynchronous-read-not-a-block-ram" class="nav-link" data-scroll-target="#asynchronous-read-not-a-block-ram"><span class="header-section-number">17.4.6</span> Asynchronous read: not a block RAM</a></li>
+  </ul></li>
+  <li><a href="#the-memory-of-the-hipv-soc" id="toc-the-memory-of-the-hipv-soc" class="nav-link" data-scroll-target="#the-memory-of-the-hipv-soc"><span class="header-section-number">17.5</span> The memory of the HIPV SoC</a>
+  <ul class="collapse">
+  <li><a href="#requirements" id="toc-requirements" class="nav-link" data-scroll-target="#requirements"><span class="header-section-number">17.5.1</span> Requirements</a></li>
+  <li><a href="#which-primitive" id="toc-which-primitive" class="nav-link" data-scroll-target="#which-primitive"><span class="header-section-number">17.5.2</span> Which primitive?</a></li>
+  <li><a href="#one-ram-two-windows" id="toc-one-ram-two-windows" class="nav-link" data-scroll-target="#one-ram-two-windows"><span class="header-section-number">17.5.3</span> One RAM, two windows</a></li>
+  <li><a href="#the-obi-port-controller" id="toc-the-obi-port-controller" class="nav-link" data-scroll-target="#the-obi-port-controller"><span class="header-section-number">17.5.4</span> The OBI port controller</a></li>
+  <li><a href="#byte-stores-by-read-modify-write" id="toc-byte-stores-by-read-modify-write" class="nav-link" data-scroll-target="#byte-stores-by-read-modify-write"><span class="header-section-number">17.5.5</span> Byte stores by read-modify-write</a></li>
+  <li><a href="#the-controller-as-an-asm-chart" id="toc-the-controller-as-an-asm-chart" class="nav-link" data-scroll-target="#the-controller-as-an-asm-chart"><span class="header-section-number">17.5.6</span> The controller as an ASM chart</a></li>
+  <li><a href="#the-controller-in-systemverilog" id="toc-the-controller-in-systemverilog" class="nav-link" data-scroll-target="#the-controller-in-systemverilog"><span class="header-section-number">17.5.7</span> The controller in SystemVerilog</a></li>
+  <li><a href="#timing-of-the-memory" id="toc-timing-of-the-memory" class="nav-link" data-scroll-target="#timing-of-the-memory"><span class="header-section-number">17.5.8</span> Timing of the memory</a></li>
+  <li><a href="#from-program-to-bitstream" id="toc-from-program-to-bitstream" class="nav-link" data-scroll-target="#from-program-to-bitstream"><span class="header-section-number">17.5.9</span> From program to bitstream</a></li>
+  <li><a href="#known-simplifications" id="toc-known-simplifications" class="nav-link" data-scroll-target="#known-simplifications"><span class="header-section-number">17.5.10</span> Known simplifications</a></li>
+  </ul></li>
+  <li><a href="#summary" id="toc-summary" class="nav-link" data-scroll-target="#summary"><span class="header-section-number">17.6</span> Summary</a></li>
+  </ul></li>
   </ul>
 </nav>
     </div>
@@ -420,7 +498,7 @@ ul.task-list li input[type="checkbox"] {
 
 <header id="title-block-header" class="quarto-title-block default">
 <div class="quarto-title">
-<h1 class="title"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Memory — Implementation in SystemVerilog</span></h1>
+<h1 class="title"><span class="chapter-number">17</span>&nbsp; <span class="chapter-title">Memory on FPGAs</span></h1>
 </div>
 
 
@@ -438,10 +516,403 @@ ul.task-list li input[type="checkbox"] {
 
 
 <section id="sec-memory" class="level1 unnumbered">
-<h1 class="unnumbered">Memory</h1>
-<p><em>(placeholder — fill in with week 5 content)</em></p>
+<h1 class="unnumbered">Memory on FPGAs</h1>
+<section id="goal-for-this-week" class="level2" data-number="17.1">
+<h2 data-number="17.1" class="anchored" data-anchor-id="goal-for-this-week"><span class="header-section-number">17.1</span> Goal for this week</h2>
+<ul>
+<li>Describe a RAM by its depth, width, ports, and read and write timing</li>
+<li>Know the three kinds of storage in an FPGA: flip-flops, distributed RAM, and block RAM, and when to use each</li>
+<li>Write SystemVerilog that synthesis maps onto block RAM, and initialize it from a file</li>
+<li>Understand the memory of the HIPV SoC: one true dual-port RAM behind two OBI slave ports, and the read-modify-write that implements byte stores</li>
+</ul>
+</section>
+<section id="describing-a-memory" class="level2" data-number="17.2">
+<h2 data-number="17.2" class="anchored" data-anchor-id="describing-a-memory"><span class="header-section-number">17.2</span> Describing a memory</h2>
+<section id="what-defines-a-ram" class="level3" data-number="17.2.1">
+<h3 data-number="17.2.1" class="anchored" data-anchor-id="what-defines-a-ram"><span class="header-section-number">17.2.1</span> What defines a RAM</h3>
+<p>A random-access memory (RAM) is an array of words, any of which can be read or written by giving its address. Four properties describe it. The <strong>depth</strong> is the number of words, <code>2**ADDR_WIDTH</code> for an address of <code>ADDR_WIDTH</code> bits. The <strong>width</strong> is the number of bits in each word. The <strong>ports</strong> say how many accesses the memory can perform in one cycle, and whether each port can read, write, or both. And the <strong>timing</strong> says when the read data appears. With an <em>asynchronous</em> read, the data follows the address combinationally, like the output of a multiplexer. With a <em>synchronous</em> read, the address is captured at a clock edge, and the data appears after it, one cycle later. Writes in an FPGA are always synchronous: the word changes at a clock edge.</p>
+<p>One more property is easy to overlook. When a port writes a word and reads the same address in the same cycle, what does it return: the old word, or the new one? This is the <strong>read-during-write</strong> behaviour, and we will see that it follows directly from how we write the SystemVerilog.</p>
+<p>The memory of the HIPV SoC, which we build at the end of this chapter, has 16 384 words of 32 bits, 64 KiB in total, two independent ports, and a synchronous read.</p>
+</section>
+<section id="a-memory-in-systemverilog" class="level3" data-number="17.2.2">
+<h3 data-number="17.2.2" class="anchored" data-anchor-id="a-memory-in-systemverilog"><span class="header-section-number">17.2.2</span> A memory in SystemVerilog</h3>
+<div class="sourceCode" id="cb1"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">logic</span> [DATA_WIDTH<span class="dv">-1</span>:<span class="dv">0</span>] mem [<span class="dv">0</span>:<span class="dv">2</span>**ADDR_WIDTH<span class="dv">-1</span>];</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>In SystemVerilog, a memory is an unpacked array of packed vectors. The packed dimension on the left is the width of a word, and the unpacked dimension on the right is the depth. The array is indexed with a variable, the address. A write assigns to <code>mem[addr]</code> in an <code>always_ff</code> block, and a read uses <code>mem[addr]</code>, either in the same <code>always_ff</code> block, which makes it synchronous, or in a continuous assignment, which makes it asynchronous.</p>
+<p>We never instantiate a memory cell by hand. The synthesis tool recognizes these patterns and chooses the hardware that implements them. This is called <strong>inference</strong>. It keeps the description portable, because the same code runs in simulation and maps onto the memory of any FPGA, but it also means that the code must follow the pattern closely. A small change, such as a reset on the array, can make the tool give up on the dedicated memory and build it from flip-flops instead.</p>
+</section>
+</section>
+<section id="storage-in-an-fpga" class="level2" data-number="17.3">
+<h2 data-number="17.3" class="anchored" data-anchor-id="storage-in-an-fpga"><span class="header-section-number">17.3</span> Storage in an FPGA</h2>
+<section id="three-kinds-of-storage" class="level3" data-number="17.3.1">
+<h3 data-number="17.3.1" class="anchored" data-anchor-id="three-kinds-of-storage"><span class="header-section-number">17.3.1</span> Three kinds of storage</h3>
+<p>An FPGA offers three kinds of storage, and we met all three when we studied the Series-7 fabric in the chapter on <a href="../chapters/03-fpga-basics.html">FPGA fundamentals</a>. The table compares them for the Artix-7 <code>xc7a100t</code> on our Nexys A7 board:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th></th>
+<th>Flip-flops</th>
+<th>Distributed RAM</th>
+<th>Block RAM</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Built from</td>
+<td>the flip-flops of the CLBs</td>
+<td>the LUTs of SLICEM slices</td>
+<td>dedicated memory blocks</td>
+</tr>
+<tr class="even">
+<td>Size of one unit</td>
+<td>1 bit</td>
+<td>64 × 1 bit per LUT6</td>
+<td>36 Kb</td>
+</tr>
+<tr class="odd">
+<td>Read</td>
+<td>at any time, all bits at once</td>
+<td>asynchronous</td>
+<td>synchronous</td>
+</tr>
+<tr class="even">
+<td>Ports</td>
+<td>any number of reads</td>
+<td>one write, a few reads</td>
+<td>two</td>
+</tr>
+<tr class="odd">
+<td>Initialization</td>
+<td>the reset value</td>
+<td>the bitstream</td>
+<td>the bitstream</td>
+</tr>
+<tr class="even">
+<td>In the <code>xc7a100t</code></td>
+<td>126 800</td>
+<td>up to 1 188 Kb</td>
+<td>135 blocks, 4 860 Kb</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Flip-flops</strong> are the most flexible storage. Every bit can be read at any time, all at once, so a register of flip-flops can feed as many readers as we like. But each one stores a single bit, so a memory of flip-flops grows expensive quickly, and its read multiplexer even more so.</p>
+<p><strong>Distributed RAM</strong> reuses the LUTs of SLICEM slices. A LUT is a small memory of 64 bits that, in a SLICEL slice, holds a truth table fixed at configuration time. In a SLICEM slice, it can also be written while the design runs, so one LUT6 becomes a RAM of 64 words of one bit, with a synchronous write and an asynchronous read. Distributed RAM suits small, shallow memories that need a combinational read.</p>
+<p><strong>Block RAM</strong> (BRAM) is dedicated memory, separate from the logic. Each block stores 36 Kb, has two independent ports, and reads synchronously. It is the only reasonable choice for memories of kilobytes and more.</p>
+</section>
+<section id="block-ram-in-detail" class="level3" data-number="17.3.2">
+<h3 data-number="17.3.2" class="anchored" data-anchor-id="block-ram-in-detail"><span class="header-section-number">17.3.2</span> Block RAM in detail</h3>
+<p>A block RAM of Series-7 devices, the RAMB36 primitive, stores 36 Kb. It can also be split into two independent 18 Kb halves. Its <strong>aspect ratio</strong> is chosen at implementation time: 32K words of 1 bit, 16K of 2 bits, and so on up to 1K words of 36 bits, or 512 words of 72 bits when both ports are combined into one wide read port. The widths of 9, 18, and 36 bits include one extra bit per byte, meant for parity. For our 32-bit words, one RAMB36 holds 1024 words, 4 KiB.</p>
+<p>The two ports of a block RAM are fully independent. Each has its own address, data in, data out, and write enable, and each can read or write in every cycle. This is the <strong>true dual-port</strong> mode. The read is synchronous: the address is captured at a clock edge, and the data appears after it. An optional output register inside the block adds a second cycle of latency and lets the design run at a higher clock frequency. A <strong>write mode</strong> selects what the data output shows during a write: the old word (read-first), the new word (write-first), or the previous output unchanged (no-change). The primitive also has <strong>byte write enables</strong>, one per byte of the word, and its initial contents are part of the bitstream, so a memory starts with a program already in it.</p>
+<p>All of this is configuration of a fixed hardware block. Synthesis sets it from our SystemVerilog, if we write the memory in a form that the block can implement.</p>
+</section>
+<section id="which-storage-for-which-job" class="level3" data-number="17.3.3">
+<h3 data-number="17.3.3" class="anchored" data-anchor-id="which-storage-for-which-job"><span class="header-section-number">17.3.3</span> Which storage for which job?</h3>
+<p>The choice follows from the read timing first and the size second. The register file of the HIPV core is a good example. It has 32 words of 32 bits, which is only 1 Kb, far less than a block RAM. More importantly, its two read ports are asynchronous: the Decode stage reads the operands in the same cycle in which it presents the register numbers. A block RAM cannot do this, so the register file is built from distributed RAM or from flip-flops. The pipeline registers are wide, but each holds only one word, read in every cycle, so they are flip-flops. A small lookup table, such as the decoder of a seven-segment display, is just combinational logic. And the 64 KiB main memory of the SoC can only be block RAM: 16 RAMB36 blocks out of 135.</p>
+</section>
+</section>
+<section id="inferring-block-ram" class="level2" data-number="17.4">
+<h2 data-number="17.4" class="anchored" data-anchor-id="inferring-block-ram"><span class="header-section-number">17.4</span> Inferring block RAM</h2>
+<section id="single-port-ram" class="level3" data-number="17.4.1">
+<h3 data-number="17.4.1" class="anchored" data-anchor-id="single-port-ram"><span class="header-section-number">17.4.1</span> Single-port RAM</h3>
+<div class="sourceCode" id="cb2"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">module</span> sync_single_port_RAM #(</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">parameter</span> DATA_WIDTH = <span class="dv">8</span>,</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">parameter</span> ADDR_WIDTH = <span class="dv">8</span>,</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">parameter</span> INIT_FILE  = <span class="st">""</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>) (</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">input</span>  <span class="kw">logic</span>                  clock,</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    <span class="kw">input</span>  <span class="kw">logic</span> [ADDR_WIDTH<span class="dv">-1</span>:<span class="dv">0</span>] addr_a,</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">input</span>  <span class="kw">logic</span> [DATA_WIDTH<span class="dv">-1</span>:<span class="dv">0</span>] datain_a,</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">input</span>  <span class="kw">logic</span>                  we_a,</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">output</span> <span class="kw">logic</span> [DATA_WIDTH<span class="dv">-1</span>:<span class="dv">0</span>] dataout_a);</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">logic</span> [DATA_WIDTH<span class="dv">-1</span>:<span class="dv">0</span>] mem [<span class="dv">0</span>:<span class="dv">2</span>**ADDR_WIDTH<span class="dv">-1</span>];</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">logic</span> [DATA_WIDTH<span class="dv">-1</span>:<span class="dv">0</span>] data_a;</span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">always_ff</span> @(<span class="kw">posedge</span> clock) <span class="kw">begin</span></span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> (we_a) mem[addr_a] &lt;= datain_a;</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>        data_a &lt;= mem[addr_a];</span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>    <span class="kw">end</span></span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>    <span class="kw">assign</span> dataout_a = data_a;</span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a><span class="kw">endmodule</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The single-port RAM is the simplest template. It has one address, used both for reading and for writing. The write is the familiar conditional assignment in an <code>always_ff</code> block. The read assigns <code>mem[addr_a]</code> to the register <code>data_a</code> in the same block, so the read data is registered, which is exactly the synchronous read of a block RAM. The output simply forwards this register.</p>
+<p>There is no reset on the array. A block RAM cannot set thousands of words to zero in one cycle, so a description that resets <code>mem</code> cannot be implemented as a block RAM, and the tool builds it from flip-flops instead, if it fits at all. The initial contents come from the bitstream, as we will see below.</p>
+</section>
+<section id="read-during-write" class="level3" data-number="17.4.2">
+<h3 data-number="17.4.2" class="anchored" data-anchor-id="read-during-write"><span class="header-section-number">17.4.2</span> Read during write</h3>
+<div id="fig-bram-read-first" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-bram-read-first-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/waves/bram_read_first.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-bram-read-first-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;17.1: Synchronous read of a single port, read-first. In cycle 1 the port writes <code>0x55</code> to <code>A0</code> and reads the same address. <code>dataout_a</code> shows the old word <code>0x11</code> in cycle 2, and the new word <code>0x55</code> appears only with the next read of <code>A0</code>.
+</figcaption>
+</figure>
+</div>
+<p>What does the port return when it writes and reads the same address? Both assignments in the template are nonblocking, so the right-hand side of the read, <code>mem[addr_a]</code>, is evaluated before the write takes effect. The read returns the old word (<a href="#fig-bram-read-first" class="quarto-xref">Figure&nbsp;<span>17.1</span></a>). This behaviour is called <strong>read-first</strong>, and it is the write mode that synthesis selects for this template.</p>
+<p>To get the new word instead, we must describe it:</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>    <span class="kw">always_ff</span> @(<span class="kw">posedge</span> clock)</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> (we_a) <span class="kw">begin</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>            mem[addr_a] &lt;= datain_a;</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>            data_a      &lt;= datain_a;      <span class="co">// write-first: forward the new word</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>        <span class="kw">end</span> <span class="kw">else</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>            data_a      &lt;= mem[addr_a];</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>This is <strong>write-first</strong>, and the tool maps it onto the corresponding mode of the block. The SystemVerilog chooses the behaviour, and the block RAM is configured to match it. This is the general rule of inference: describe the exact behaviour, and let the tool find the hardware.</p>
+</section>
+<section id="simple-and-true-dual-port-ram" class="level3" data-number="17.4.3">
+<h3 data-number="17.4.3" class="anchored" data-anchor-id="simple-and-true-dual-port-ram"><span class="header-section-number">17.4.3</span> Simple and true dual-port RAM</h3>
+<div id="fig-ram-primitives" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-ram-primitives-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/ram-primitives.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-ram-primitives-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;17.2: The three RAM primitives in <code>rtl/mem</code>. The single-port RAM has one read/write port. The simple dual-port RAM has a write port and a separate read port. The true dual-port RAM has two complete read/write ports. All three read synchronously.
+</figcaption>
+</figure>
+</div>
+<p>The simple dual-port RAM separates the two directions. It has a write address and a read address, so it can write one word and read another in the same cycle. The description is still one <code>always_ff</code> block, with one clock, but the read uses <code>addr_r</code> instead of the write address. This is the memory of a FIFO: the producer writes at the tail while the consumer reads at the head.</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>    <span class="kw">always_ff</span> @(<span class="kw">posedge</span> clock) <span class="kw">begin</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> (we) mem[addr_w] &lt;= datain;</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>        data_reg &lt;= mem[addr_r];</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">end</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</section>
+<section id="true-dual-port-ram" class="level3" data-number="17.4.4">
+<h3 data-number="17.4.4" class="anchored" data-anchor-id="true-dual-port-ram"><span class="header-section-number">17.4.4</span> True dual-port RAM</h3>
+<div class="sourceCode" id="cb5"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>    <span class="kw">always_ff</span> @(<span class="kw">posedge</span> clock) <span class="kw">begin</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> (we_a) mem[addr_a] &lt;= datain_a;</span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>        data_a &lt;= mem[addr_a];</span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">end</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>    <span class="kw">always_ff</span> @(<span class="kw">posedge</span> clock) <span class="kw">begin</span></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> (we_b) mem[addr_b] &lt;= datain_b;</span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>        data_b &lt;= mem[addr_b];</span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">end</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The true dual-port RAM is two single-port RAMs that share the array. Each port has its own <code>always_ff</code> block, and each can read and write in every cycle, independently of the other (<a href="#fig-ram-primitives" class="quarto-xref">Figure&nbsp;<span>17.2</span></a>). Synthesis maps this description onto the true dual-port mode of the block RAM.</p>
+<p>One case has no defined result: both ports writing the same address in the same cycle. In the hardware, the two writes collide, and the stored word is undefined. In simulation, the block of port B executes last and wins, which hides the problem. A design that uses a true dual-port RAM must make sure that this case never happens. For the HIPV memory we will see why it cannot.</p>
+</section>
+<section id="initialization-from-a-file" class="level3" data-number="17.4.5">
+<h3 data-number="17.4.5" class="anchored" data-anchor-id="initialization-from-a-file"><span class="header-section-number">17.4.5</span> Initialization from a file</h3>
+<div class="sourceCode" id="cb6"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>    <span class="kw">initial</span> <span class="kw">begin</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> (INIT_FILE != <span class="st">""</span>) <span class="kw">$readmemh</span>(INIT_FILE, mem);</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>    <span class="kw">end</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<pre class="text"><code>00500093
+00102023
+0000006f
+...</code></pre>
+<p>A memory that holds a program must start with the program in it. The system task <code>$readmemh</code> reads a text file of hexadecimal words into the array, one word per line, starting at address 0. Placed in an <code>initial</code> block, it runs once, at elaboration. For a simulator, this simply fills the array before the simulation starts. For synthesis, an <code>initial</code> block is normally meaningless, but this one is an exception that all FPGA tools support: the contents become the initial contents of the block RAM in the bitstream. When the FPGA is configured, the memory already holds the program, and no boot loader, flash memory, or download over JTAG is needed.</p>
+<p>The file name is a parameter, <code>INIT_FILE</code>. An empty string skips the initialization, so the same module serves both as an initialized memory and as an empty one. The three words in the example are the instructions <code>addi x1, x0, 5</code>, <code>sw x1, 0(x0)</code>, and <code>jal x0, 0</code>, a program that stores 5 and then loops forever.</p>
+<p>The same mechanism builds read-only memories. An array that is initialized from a file and never written is a ROM, and with a synchronous read it also maps onto block RAM. A small ROM can just as well be a <code>case</code> statement, like the decoder of a seven-segment display, which synthesis turns into logic.</p>
+</section>
+<section id="asynchronous-read-not-a-block-ram" class="level3" data-number="17.4.6">
+<h3 data-number="17.4.6" class="anchored" data-anchor-id="asynchronous-read-not-a-block-ram"><span class="header-section-number">17.4.6</span> Asynchronous read: not a block RAM</h3>
+<div class="sourceCode" id="cb8"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>    <span class="kw">always_ff</span> @(<span class="kw">posedge</span> clock)</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> (we) mem[addr] &lt;= datain;</span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">assign</span> dataout = mem[addr];      <span class="co">// asynchronous read</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>If the read is a continuous assignment, the data follows the address combinationally, in the same cycle. A block RAM cannot do this, because its read is registered inside the block. The tool therefore builds the memory from distributed RAM, or from flip-flops and multiplexers. For a small memory, such as the register file, this is exactly what we want. For a 64 KiB memory, it would use far more LUTs than the device has, or be hopelessly slow.</p>
+<p>When a memory does not end up in block RAM, the cause is almost always one of three things: the read is not registered, the array has a reset, or the description asks for more than two ports. The synthesis report lists the inferred memories and the primitives they use, and it is worth checking after every change to a memory.</p>
+</section>
+</section>
+<section id="the-memory-of-the-hipv-soc" class="level2" data-number="17.5">
+<h2 data-number="17.5" class="anchored" data-anchor-id="the-memory-of-the-hipv-soc"><span class="header-section-number">17.5</span> The memory of the HIPV SoC</h2>
+<section id="requirements" class="level3" data-number="17.5.1">
+<h3 data-number="17.5.1" class="anchored" data-anchor-id="requirements"><span class="header-section-number">17.5.1</span> Requirements</h3>
+<p>The memory of the SoC must serve two masters. The IFU fetches an instruction in almost every cycle, and the LSU loads and stores data whenever a memory instruction reaches the Memory stage. If the two had to take turns, every load and store would stall the fetch. The memory must also hold one program image, with code and data together, because the compiler places constants (<code>.rodata</code>) and initialized variables (<code>.data</code>) next to the code, and a load must be able to read them. Stores of bytes and halfwords must change only the bytes they address. And the memory must be an OBI slave, like the peripherals, and start with the program in it.</p>
+</section>
+<section id="which-primitive" class="level3" data-number="17.5.2">
+<h3 data-number="17.5.2" class="anchored" data-anchor-id="which-primitive"><span class="header-section-number">17.5.2</span> Which primitive?</h3>
+<p>The three primitives of the previous section lead to a clear choice:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Primitive</th>
+<th>Ports</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>sync_single_port_RAM</code></td>
+<td>1 read/write</td>
+<td>instruction fetch and data access take turns on every access</td>
+</tr>
+<tr class="even">
+<td><code>sync_simple_dual_port_RAM</code></td>
+<td>1 read + 1 write</td>
+<td>only one read port, so a load and a fetch collide</td>
+</tr>
+<tr class="odd">
+<td><code>sync_dual_port_RAM</code></td>
+<td>2 × read/write</td>
+<td><strong>used</strong>: the fetch reads on port A while the LSU reads or writes on port B</td>
+</tr>
+</tbody>
+</table>
+<p>The true dual-port RAM gives each master its own port, so a fetch and a load or a store proceed in the same cycle. It maps directly onto the true dual-port mode of the block RAM. And its synchronous read fits OBI naturally: the address phase presents the address in one cycle, and the data is ready for the response in the next. The other two primitives remain in <code>rtl/mem</code> as teaching material.</p>
+</section>
+<section id="one-ram-two-windows" class="level3" data-number="17.5.3">
+<h3 data-number="17.5.3" class="anchored" data-anchor-id="one-ram-two-windows"><span class="header-section-number">17.5.3</span> One RAM, two windows</h3>
+<div id="fig-obi-ram" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-obi-ram-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/obi-ram.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-obi-ram-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;17.3: The unified memory <code>obi_ram</code>. One true dual-port RAM sits behind two OBI slave ports. Port A serves the IMEM window and port B the DMEM window of the address map. Both windows reach the same physical words.
+</figcaption>
+</figure>
+</div>
+<p><code>obi_ram</code> puts one true dual-port RAM behind two OBI slave ports (<a href="#fig-obi-ram" class="quarto-xref">Figure&nbsp;<span>17.3</span></a>). In the address map of the previous chapters, the IMEM window starts at <code>0x0000_0000</code> and the DMEM window at <code>0x1000_0000</code>, both 64 KiB. The crossbar treats them as two different slaves, <code>SLAVE_IMEM</code> and <code>SLAVE_DMEM</code>. But both lead to the same RAM, IMEM through port A and DMEM through port B. Each port uses only the word index within the window, <code>ObiAddr[15:2]</code>, so the same offset in both windows is the same physical word. A store through the DMEM window is visible to a fetch through the IMEM window, and the other way around.</p>
+<p>This makes the machine a von Neumann machine, with one memory for code and data and one program image, while fetch and data accesses still run in parallel, because they reach the RAM through different crossbar slaves and different ports. It also resolves the one undefined case of the true dual-port RAM. Two writes to the same word in the same cycle would need two writing masters, but the IFU never writes, so port A only reads.</p>
+</section>
+<section id="the-obi-port-controller" class="level3" data-number="17.5.4">
+<h3 data-number="17.5.4" class="anchored" data-anchor-id="the-obi-port-controller"><span class="header-section-number">17.5.4</span> The OBI port controller</h3>
+<div class="sourceCode" id="cb9"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="kw">module</span> obi_ram_port #(<span class="kw">parameter</span> ADDR_WIDTH = <span class="dv">14</span>) (</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span>                  clk, reset,</span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>  <span class="co">// OBI slave port</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span>                  ObiReq,</span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span>                  ObiGnt,</span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [<span class="dv">31</span>:<span class="dv">0</span>]           ObiAddr,</span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span>                  ObiWe,</span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [<span class="dv">3</span>:<span class="dv">0</span>]            ObiBe,</span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [<span class="dv">31</span>:<span class="dv">0</span>]           ObiWdata,</span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span>                  ObiRvalid,</span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span> [<span class="dv">31</span>:<span class="dv">0</span>]           ObiRdata,</span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a>  <span class="co">// RAM port (word addressed, 1-cycle read latency)</span></span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span> [ADDR_WIDTH<span class="dv">-1</span>:<span class="dv">0</span>] RamAddr,</span>
+<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span> [<span class="dv">31</span>:<span class="dv">0</span>]           RamWdata,</span>
+<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a>  <span class="kw">output</span> <span class="kw">logic</span>                  RamWe,</span>
+<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a>  <span class="kw">input</span>  <span class="kw">logic</span> [<span class="dv">31</span>:<span class="dv">0</span>]           RamRdata);</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>Each OBI port of <code>obi_ram</code> is an <code>obi_ram_port</code>, a controller between the bus and one raw port of the RAM. Its OBI side is the same eight signals as every other slave. Its RAM side is a word address, write data, a write enable, and the read data. It captures the request at the grant, so that the bus is released while the RAM finishes the access.</p>
+<p>Unlike the peripherals of the previous chapter, the controller needs a state machine. Reads and word stores would still fit the one-cycle pattern of the GPIO, but byte and halfword stores do not, for a reason that comes from the RAM primitive.</p>
+</section>
+<section id="byte-stores-by-read-modify-write" class="level3" data-number="17.5.5">
+<h3 data-number="17.5.5" class="anchored" data-anchor-id="byte-stores-by-read-modify-write"><span class="header-section-number">17.5.5</span> Byte stores by read-modify-write</h3>
+<p>A store of a byte, for example <code>sb x5, 1(x6)</code>, must change byte 1 of a word and leave the other three bytes as they were. The LSU says which bytes with <code>ObiBe = 0010</code>. Our RAM primitive, however, has a single write enable for the whole word: a write replaces all 32 bits. The controller therefore performs a <strong>read-modify-write</strong> (RMW). It first reads the old word, then merges the enabled bytes of the new data into it, with the byte mask built from <code>ObiBe</code>, <code>(old &amp; ~mask) | (new &amp; mask)</code>, and finally writes the merged word back. This costs one extra cycle for every <code>sb</code> and <code>sh</code>.</p>
+<p>The block RAM itself has byte write enables, so the alternative is to give the primitive four write enables, one per byte, and to write the enabled bytes directly. This would remove the extra cycle. HIPV keeps the primitive in its simplest form, the one from the earlier years of the course, and leaves the byte write enables as a natural extension exercise.</p>
+</section>
+<section id="the-controller-as-an-asm-chart" class="level3" data-number="17.5.6">
+<h3 data-number="17.5.6" class="anchored" data-anchor-id="the-controller-as-an-asm-chart"><span class="header-section-number">17.5.6</span> The controller as an ASM chart</h3>
+<div id="fig-obi-ram-port-asm" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-obi-ram-port-asm-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/obi-ram-port-asm.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-obi-ram-port-asm-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;17.4: ASM chart of <code>obi_ram_port</code>. In IDLE the port grants every request and drives the RAM with the live address. A read or a word store uses the RAM in that cycle and goes to RESP. A sub-word store only reads in IDLE, and writes the merged word in RMW. RESP returns the response, which the masters always accept.
+</figcaption>
+</figure>
+</div>
+<p>The controller has three states (<a href="#fig-obi-ram-port-asm" class="quarto-xref">Figure&nbsp;<span>17.4</span></a>). In <strong>IDLE</strong>, <code>ObiGnt</code> is high, and the RAM port is driven with the live address of the bus, so the RAM starts the access in the cycle of the handshake. For a read, the RAM reads, and the data is registered at the edge. For a word store, the RAM writes the full word at once. For a byte or halfword store, it does not write yet, but reads the old word. In every case, the controller captures the address, the write data, and the byte mask, and moves on.</p>
+<p>A sub-word store goes through <strong>RMW</strong>. In this state the old word is on <code>RamRdata</code>, the controller merges the captured data into it and writes the result back to the captured address. Every access ends in <strong>RESP</strong>, where <code>ObiRvalid</code> is high and <code>ObiRdata</code> carries the read data of the RAM. For a sub-word store, the read data is the old word, which means nothing to the master, so the controller returns zero instead. From RESP the controller returns to IDLE, because in our SoC a response is always accepted.</p>
+<p>The grant is high only in IDLE, so a port handles one access at a time. The crossbar would not send a second request anyway, as its <code>SlaveBusy</code> flag blocks the slave until the response has come back.</p>
+</section>
+<section id="the-controller-in-systemverilog" class="level3" data-number="17.5.7">
+<h3 data-number="17.5.7" class="anchored" data-anchor-id="the-controller-in-systemverilog"><span class="header-section-number">17.5.7</span> The controller in SystemVerilog</h3>
+<div class="sourceCode" id="cb10"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>  <span class="kw">always_comb</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">case</span> (State)</span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a>      IDLE:    <span class="kw">if</span> (~AcceptQ) NextState = IDLE;</span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a>               <span class="kw">else</span> <span class="kw">if</span> (ObiWe &amp; (ObiBe != <span class="bn">4'b1111</span>)) NextState = RMW;</span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>               <span class="kw">else</span> NextState = RESP;</span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a>      RMW:     NextState = RESP;</span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>      <span class="kw">default</span>: NextState = IDLE;  <span class="co">// RESP: response always accepted</span></span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">endcase</span></span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a>  <span class="kw">always_comb</span></span>
+<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a>    <span class="kw">if</span> (State == IDLE) <span class="kw">begin</span></span>
+<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a>      RamAddr  = ObiAddr[ADDR_WIDTH+<span class="dv">1</span>:<span class="dv">2</span>];</span>
+<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a>      RamWdata = ObiWdata;</span>
+<span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a>      RamWe    = AcceptQ &amp; ObiWe &amp; (ObiBe == <span class="bn">4'b1111</span>);</span>
+<span id="cb10-15"><a href="#cb10-15" aria-hidden="true" tabindex="-1"></a>    <span class="kw">end</span> <span class="kw">else</span> <span class="kw">begin</span></span>
+<span id="cb10-16"><a href="#cb10-16" aria-hidden="true" tabindex="-1"></a>      RamAddr  = AddrQ;</span>
+<span id="cb10-17"><a href="#cb10-17" aria-hidden="true" tabindex="-1"></a>      RamWdata = (RamRdata &amp; ~ByteMaskQ) | (WdataQ &amp; ByteMaskQ);</span>
+<span id="cb10-18"><a href="#cb10-18" aria-hidden="true" tabindex="-1"></a>      RamWe    = (State == RMW);</span>
+<span id="cb10-19"><a href="#cb10-19" aria-hidden="true" tabindex="-1"></a>    <span class="kw">end</span></span>
+<span id="cb10-20"><a href="#cb10-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-21"><a href="#cb10-21" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> ObiGnt    = (State == IDLE);</span>
+<span id="cb10-22"><a href="#cb10-22" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> ObiRvalid = (State == RESP);</span>
+<span id="cb10-23"><a href="#cb10-23" aria-hidden="true" tabindex="-1"></a>  <span class="kw">assign</span> ObiRdata  = SubWordQ ? <span class="bn">32'b0</span> : RamRdata;</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The SystemVerilog follows the chart closely. The next-state logic sends a sub-word store to RMW and every other accepted request to RESP. The RAM drive is a multiplexer between the live bus, used in IDLE, and the captured copy, used in the two later states. In IDLE the write enable is set only for a full-word store, and after IDLE only in RMW, where the write data is the merge of the old word with the captured new data. The word address is <code>ObiAddr[ADDR_WIDTH+1:2]</code>, which for the default depth of 2<sup>14</sup> words is <code>ObiAddr[15:2]</code>. The bits above it are ignored, so an address beyond the 64 KiB of the window wraps around within it.</p>
+</section>
+<section id="timing-of-the-memory" class="level3" data-number="17.5.8">
+<h3 data-number="17.5.8" class="anchored" data-anchor-id="timing-of-the-memory"><span class="header-section-number">17.5.8</span> Timing of the memory</h3>
+<div id="fig-ram-port-timing" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-ram-port-timing-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/waves/ram_port_timing.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-ram-port-timing-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;17.5: <code>obi_ram_port</code> serving a load, a word store, and a byte store. The load and the word store are granted in IDLE and answered in RESP, one cycle later. The byte store reads the old word in IDLE, writes the merged word in RMW, and is answered two cycles after the grant. The grant is low in every cycle outside IDLE.
+</figcaption>
+</figure>
+</div>
+<p><a href="#fig-ram-port-timing" class="quarto-xref">Figure&nbsp;<span>17.5</span></a> shows the three kinds of access:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Access</th>
+<th>Sequence</th>
+<th>Response after the grant</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>load</td>
+<td>grant and RAM read, then RESP</td>
+<td>1 cycle</td>
+</tr>
+<tr class="even">
+<td>word store</td>
+<td>grant and RAM write, then RESP</td>
+<td>1 cycle</td>
+</tr>
+<tr class="odd">
+<td>byte or halfword store</td>
+<td>grant and RAM read, merge and write in RMW, then RESP</td>
+<td>2 cycles</td>
+</tr>
+</tbody>
+</table>
+<p>The unit testbench <code>tb/unit/obi_ram</code> measures exactly these latencies. Since the grant is low in RESP, a port accepts at most one access every two cycles. Making the memory faster means granting in RESP as well, so that a new access overlaps the response of the previous one, or adding byte write enables, which removes the RMW cycle. Both are possible improvements, and both trade simplicity for speed.</p>
+</section>
+<section id="from-program-to-bitstream" class="level3" data-number="17.5.9">
+<h3 data-number="17.5.9" class="anchored" data-anchor-id="from-program-to-bitstream"><span class="header-section-number">17.5.9</span> From program to bitstream</h3>
+<div class="sourceCode" id="cb11"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="ex">riscv32-unknown-elf-objcopy</span> <span class="at">-O</span> binary prog.elf prog.bin</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> scripts/mkmem.py <span class="at">--bin</span> prog.bin <span class="at">-o</span> mem_init.hex <span class="at">--words</span> 16384</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<div class="sourceCode" id="cb12"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a>  obi_ram #<span class="dt">(.ADDR_WIDTH</span>(<span class="dv">14</span>),<span class="dt"> .INIT_FILE</span>(<span class="st">"mem_init.hex"</span>)) mem(...);</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<p>The last step joins the software and the hardware. The compiler produces an ELF file, <code>objcopy</code> turns it into a raw binary image, and the script <code>mkmem.py</code> writes the image as one 32-bit hexadecimal word per line, padded with <code>nop</code> instructions to the depth of the memory. It refuses an image that does not fit. The file name is passed to <code>obi_ram</code> as <code>INIT_FILE</code>, which hands it down to the RAM primitive and its <code>$readmemh</code>.</p>
+<p>Synthesis of the memory confirms that the description does what we intended. The true dual-port template is inferred as block RAM in true dual-port mode, 16 RAMB36 blocks for the 64 KiB, about 12 percent of the 135 in the device, and the contents of <code>mem_init.hex</code> become part of the bitstream. Verilator reads the same file in simulation, so the program that runs in the testbench is bit for bit the program that runs on the board.</p>
+</section>
+<section id="known-simplifications" class="level3" data-number="17.5.10">
+<h3 data-number="17.5.10" class="anchored" data-anchor-id="known-simplifications"><span class="header-section-number">17.5.10</span> Known simplifications</h3>
+<p>The memory is deliberately simple, and its limits are worth stating. Byte and halfword stores take an extra cycle, and each port handles at most one access every two cycles. An address beyond the end of the memory but inside its window wraps around instead of causing an error. Only addresses outside every window reach the error responder of the crossbar. And because both windows alias the same words, nothing prevents a program from overwriting its own code. This is a hazard for a buggy program, but it also makes self-modifying code possible, which is an instructive experiment.</p>
+</section>
+</section>
+<section id="summary" class="level2" data-number="17.6">
+<h2 data-number="17.6" class="anchored" data-anchor-id="summary"><span class="header-section-number">17.6</span> Summary</h2>
+<p>A RAM is described by its depth, width, ports, read timing, and read-during-write behaviour. An FPGA offers three kinds of storage: flip-flops, distributed RAM built from SLICEM LUTs with an asynchronous read, and block RAM, dedicated 36 Kb blocks with two ports and a synchronous read. We do not instantiate them. We describe the behaviour in SystemVerilog, and synthesis infers the hardware, provided that the read is registered, the array has no reset, and no more than two ports are used. The code even decides the write mode of the block, and <code>$readmemh</code> in an <code>initial</code> block places the initial contents in the bitstream.</p>
+<p>The memory of the HIPV SoC applies all of this. One true dual-port RAM sits behind two OBI slave ports, so instruction fetch and data access proceed in parallel, while the IMEM and DMEM windows alias the same words and the machine keeps one program image. Each port is an <code>obi_ram_port</code> controller, a small state machine that answers reads and word stores one cycle after the grant and implements byte and halfword stores by read-modify-write.</p>
+<p>With the memory, the last slave behind the crossbar is in place, and the HIPV SoC is complete: a core, a crossbar, a memory, and three peripherals, all written by us and small enough to read in full.</p>
 
 
+</section>
 </section>
 
 </main> <!-- /main -->
@@ -859,13 +1330,13 @@ ul.task-list li input[type="checkbox"] {
   </script>
 <nav class="page-navigation">
   <div class="nav-page nav-page-previous">
-      <a href="../chapters/07c-hipv-soc.html" class="pagination-link" aria-label="The HIPV SoC">
-        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text"><span class="chapter-number">15</span>&nbsp; <span class="chapter-title">The HIPV SoC</span></span>
+      <a href="../chapters/07d-obi-slaves.html" class="pagination-link" aria-label="Peripherals as OBI slaves">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Peripherals as OBI slaves</span></span>
       </a>          
   </div>
   <div class="nav-page nav-page-next">
       <a href="../chapters/09-cocotb-verification.html" class="pagination-link" aria-label="Verification with CocoTB">
-        <span class="nav-page-text"><span class="chapter-number">17</span>&nbsp; <span class="chapter-title">Verification with CocoTB</span></span> <i class="bi bi-arrow-right-short"></i>
+        <span class="nav-page-text"><span class="chapter-number">18</span>&nbsp; <span class="chapter-title">Verification with CocoTB</span></span> <i class="bi bi-arrow-right-short"></i>
       </a>
   </div>
 </nav>
