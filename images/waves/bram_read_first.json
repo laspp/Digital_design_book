@@ -1,0 +1,13 @@
+{
+ "signal": [
+  { "name": "clock",     "wave": "p....." },
+  { "name": "addr_a",    "wave": "x===x.", "data": ["A0", "A0", "A1"] },
+  { "name": "we_a",      "wave": "010..." },
+  { "name": "datain_a",  "wave": "x=x...", "data": ["0x55"] },
+  {},
+  { "name": "mem[A0]",   "wave": "=.=...", "data": ["0x11", "0x55"] },
+  { "name": "dataout_a", "wave": "x.===.", "data": ["0x11", "0x55", "0x22"] }
+ ],
+ "head": { "text": "Synchronous read, read-first on a write (mem[A1] = 0x22)", "tick": 0 },
+ "config": { "hscale": 2 }
+}

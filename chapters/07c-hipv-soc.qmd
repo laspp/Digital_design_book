@@ -3,6 +3,8 @@ title: "The HIPV SoC"
 format:
   revealjs:
     slide-level: 3
+    scrollable: true
+    smaller: true
 ---
 
 # The HIPV SoC {#sec-hipv-soc .unnumbered}
@@ -55,6 +57,8 @@ proceed in the same cycles.
 ![The HIPV SoC. The core has two OBI master ports. The crossbar connects them to five slaves. The slaves are described in the following chapters.](../images/blocks/hipv-soc.svg){#fig-hipv-soc}
 
 ::: {.content-visible when-format="revealjs"}
+### The parts of the SoC
+
 | Part | What it is |
 |---|---|
 | Processor | `hipv_core`, RV32I, two OBI **masters** (instruction, data) |
@@ -355,6 +359,8 @@ is a natural extension of the design.
 ![The crossbar as a matrix. A horizontal wire for each master, a vertical wire for each slave, and a crosspoint at every intersection. Only the filled crosspoints connect a master to a slave. Red marks the active paths. Left: the masters access different slaves, so both are connected at once. Right: both want the DMEM, so the arbiter connects only one.](../images/blocks/xbar-matrix.svg){#fig-xbar-matrix}
 
 ::: {.content-visible when-format="revealjs"}
+### Why a crossbar?
+
 - A **shared bus**: one transaction at a time, for all masters
 - A **crossbar**: a path from every master to every slave
   - accesses to **different** slaves run **in parallel**
@@ -409,6 +415,8 @@ are busy, and which slave owes each master a response.
 ![Inside `obi_xbar`. Each master has a decoder, and its slave select is distributed to every slave. Each slave has an arbiter that picks one requesting master, and a multiplexer that passes the address phase of the winner. The pending slave registers route the responses back. The dashed lines mark the boundary of `obi_xbar`, between the core on the left and the slaves on the right.](../images/blocks/xbar.svg){#fig-xbar}
 
 ::: {.content-visible when-format="revealjs"}
+### Structure
+
 - **Address phase**
   - one **decoder** per master: address → one-hot slave select
   - one **arbiter** per slave: picks one requesting master
@@ -521,12 +529,57 @@ chapters describe.
   assign DecErr = ~|SlaveSel;
 ```
 
+### Address decoding
+
 - `obi_decoder`: `Addr` in, one-hot `SlaveSel` and `DecErr` out, **no clock**
 - Compare only the **top bits**: the low bits are the **offset** inside the region
 - One comparator per region
 - `0x2000_2008`: `Addr[31:12] = 0x20002 = GPIO_BASE[31:12]`: GPIO
 - An elaboration-time `$error` checks that **size** and **width** agree
-- One `obi_decoder` **per master**: a `generate for` over `m` in `obi_xbar`
+
+### Decoders in the crossbar: by hand
+
+```systemverilog
+  logic [NUM_SLAVES-1:0]   SlaveSel[NUM_MASTERS];   // one-hot, per master
+  logic [NUM_MASTERS-1:0]  DecErr;
+
+  obi_decoder dec0(.Addr(MAddr[0*32 +: 32]), .SlaveSel(SlaveSel[0]),
+                   .DecErr(DecErr[0]));   // master D
+  obi_decoder dec1(.Addr(MAddr[1*32 +: 32]), .SlaveSel(SlaveSel[1]),
+                   .DecErr(DecErr[1]));   // master I
+```
+
+- One `obi_decoder` **per master**
+- Each takes **its slice** of the flattened `MAddr`
+- Each drives **its element** of `SlaveSel` and **its bit** of `DecErr`
+- Flattened ports turn back into **arrays** inside the crossbar
+- Problem: the lines differ **only in the index**
+  - the number of masters is **fixed in the code**
+  - a third master needs a third line, or it has **no decoder**
+
+### Decoders in the crossbar: `generate for`
+
+```systemverilog
+  genvar m, s;
+  generate
+    for (m = 0; m < NUM_MASTERS; m++) begin : gen_decode
+      obi_decoder dec(.Addr(MAddr[m*32 +: 32]), .SlaveSel(SlaveSel[m]),
+                      .DecErr(DecErr[m]));
+    end
+  endgenerate
+```
+
+- The body is **one instance**, the index replaced by `m`
+- Runs at **elaboration**, not in time: the tool **copies** the body once per `m`
+  - `NUM_MASTERS = 2`: exactly the **same hardware** as `dec0`, `dec1`
+- `genvar`: loop variable that exists **only at elaboration**, not a signal
+- Bound `NUM_MASTERS` comes from `hipv_soc_pkg`: decoders **follow the masters**
+- Label `gen_decode` names the copies: `gen_decode[0].dec`, `gen_decode[1].dec`
+  - the names in the **waveform viewer**
+
+### Decoders after elaboration
+
+![The decoders of `obi_xbar` after elaboration, one copy per master](../images/blocks/xbar-gen-decode.svg){#fig-xbar-gen-decode-slide}
 :::
 
 ::: {.content-visible unless-format="revealjs"}
@@ -727,17 +780,18 @@ are mapped, and both bits of `DecErr` are 0.
 ### Arbitration
 
 ::: {.content-visible when-format="revealjs"}
-![Arbitration schemes on the same requests](../images/blocks/arb-schemes.svg){#fig-arb-schemes-slide}
-
+- Decoder: which **slave** a master accesses
+- Arbiter: the other way around, which **master** accesses a slave
+- Two masters may want the **same slave** in the same cycle
 - **Arbitration**: many requesters, one resource, at most **one grant** per cycle
 - Schemes: **fixed priority**, **round robin**, **weighted** round robin, **time division**
 - Trade-off: **fairness** and predictable wait vs. **hardware cost**
 
-- Decoder: which **slave** a master accesses
-- Arbiter: the other way around, which **master** accesses a slave
-- Two masters may want the **same slave** in the same cycle
+### Arbitration schemes
 
-**Interface**
+![Arbitration schemes on the same requests](../images/blocks/arb-schemes.svg){#fig-arb-schemes-slide}
+
+### The arbiter: interface
 
 ```systemverilog
 module obi_arbiter #(parameter NUM_MASTERS = 2) (
@@ -756,7 +810,7 @@ module obi_arbiter #(parameter NUM_MASTERS = 2) (
     arb(.Req(SlaveReqM[s]), .Grant(GrantM[s]));
 ```
 
-**Architecture**
+### The arbiter: architecture
 
 - **Fixed priority**: the **lowest index** wins, `MASTER_D = 0`, so data beats fetch
 
@@ -777,7 +831,11 @@ module obi_arbiter #(parameter NUM_MASTERS = 2) (
 - `Req = 3'b110` gives `Grant = 3'b010`: master 1 wins
 - Not a program: synthesized as a **priority encoder**, no state
 
+### The arbiter as a priority encoder
+
 ![The fixed-priority arbiter of HIPV, drawn for three masters as the priority encoder that it synthesizes to. Master `i` is granted when it requests and no master with a lower index requests. The arbiter has no clock and no state. Here `Req = 3'b110` gives `Grant = 3'b010`.](../images/blocks/arbiter.svg){#fig-arbiter-slide}
+
+### Fixed priority vs. round robin
 
 ![Fixed priority vs. round robin](../images/waves/arb_policies.svg){#fig-arb-policies-slide}
 
@@ -977,13 +1035,103 @@ of the grants is the same.
 ![One copy of the per-slave generate loop, `gen_slave[s]`, for the DMEM. The request vector feeds the arbiter `gen_slave[s].arb`. The grant selects the address phase of the winner in the request multiplexer. The request of the slave is the OR of its request vector, blocked while `SlaveBusy[s]` is set. Here both masters want the DMEM, and the arbiter grants the data master.](../images/blocks/xbar-gen-slave.svg){#fig-xbar-gen-slave}
 
 ::: {.content-visible when-format="revealjs"}
-- One arbiter **per slave**: `generate for` over `s`, label `gen_slave`
-  - five slaves: `gen_slave[0].arb` ... `gen_slave[4].arb`, all **independent**
-  - outer loop (`genvar s`) **copies hardware**, inner loop (`int i`) builds **bits**
-- **Request mux**: the one-hot `GrantM[s]` selects the winner's address phase
-  - defaults to **zero**: no latch, no stale address on an idle port
-- `SlaveBusy[s]`: no second access to a slave that **owes a response**
-- `MGnt` only when the request **goes out** and the slave **accepts** (`SGnt`)
+### One arbiter per slave: `gen_slave`
+
+```systemverilog
+  generate
+    for (s = 0; s < NUM_SLAVES; s++) begin : gen_slave
+      // which masters are asking for this slave
+      always_comb begin
+        SlaveReqM[s] = '0;
+        for (int i = 0; i < NUM_MASTERS; i++)
+          SlaveReqM[s][i] = MReq[i] & SlaveSel[i][s] & ~DecErr[i];
+      end
+
+      obi_arbiter #(.NUM_MASTERS(NUM_MASTERS))
+        arb(.Req(SlaveReqM[s]), .Grant(GrantM[s]));
+      ...
+```
+
+- `generate for` over `s`: five **independent** arbiters, `gen_slave[0].arb` ... `gen_slave[4].arb`
+- Outer loop (`genvar s`) **copies hardware**, inner loop (`int i`) builds the **bits** of one vector
+- Different slaves: each arbiter has at most **one** request, transfers run **in parallel**
+
+### Request of the slave: `SReq` and `SlaveBusy`
+
+```systemverilog
+      // a busy slave owes a response and must not be given a new access
+      assign SReq[s] = |SlaveReqM[s] & ~SlaveBusy[s];
+
+      always_ff @(posedge clk)
+        if (reset) SlaveBusy[s] <= 1'b0;
+        else if (SReq[s] & SGnt[s]) SlaveBusy[s] <= 1'b1;
+        else if (SRvalid[s]) SlaveBusy[s] <= 1'b0;
+```
+
+- `SReq[s]`: **someone** asks slave `s` (OR of `SlaveReqM[s]`) **and** it is not busy
+- `SlaveBusy[s]`: **set** when the slave accepts (`SReq & SGnt`), **cleared** on `SRvalid`
+- While busy: **no second request**, even if the arbiter has a winner
+
+| Cycle | `SlaveReqM[DMEM]` | `SlaveBusy` | `SReq` | event |
+|---|---|---|---|---|
+| 1 | `11` | 0 | 1 | DMEM accepts D |
+| 2 | `10` | 1 | **0** | DMEM answers D, I is blocked |
+| 3 | `10` | 0 | 1 | DMEM accepts I |
+
+### Request mux: forwarding the address channel
+
+```systemverilog
+      // drive the winning master's address phase onto the slave port
+      always_comb begin
+        SAddr[s*32 +: 32]  = '0;
+        SWe[s]             = 1'b0;
+        SBe[s*4 +: 4]      = '0;
+        SWdata[s*32 +: 32] = '0;
+        for (int i = 0; i < NUM_MASTERS; i++)
+          if (GrantM[s][i]) begin
+            SAddr[s*32 +: 32]  = MAddr[i*32 +: 32];
+            SWe[s]             = MWe[i];
+            SBe[s*4 +: 4]      = MBe[i*4 +: 4];
+            SWdata[s*32 +: 32] = MWdata[i*32 +: 32];
+          end
+      end
+```
+
+- Forwards `addr`, `we`, `be`, `wdata` of the **winner** to slave port `s`
+- `GrantM[s]` is **one-hot**: at most one `if` is true, so the loop is a **mux**
+- Defaults to **zero**: no latch, no stale address on an idle port
+- `[i*32 +: 32]` picks **master** `i`, `[s*32 +: 32]` picks the slot of **slave** `s`
+
+### Grant back to the master: `NormalGnt`
+
+```systemverilog
+  always_comb begin
+    NormalGnt = '0;
+    for (int i = 0; i < NUM_MASTERS; i++)
+      for (int j = 0; j < NUM_SLAVES; j++)
+        if (GrantM[j][i] & SReq[j] & SGnt[j]) NormalGnt[i] = 1'b1;
+  end
+```
+
+- Master `i` gets `gnt` only when **all three** hold for some slave `j`:
+  - `GrantM[j][i]`: the arbiter of `j` **chose** master `i`
+  - `SReq[j]`: the request **went out** (slave not busy)
+  - `SGnt[j]`: the slave **accepted** it
+- Arbiter decision ≠ grant: a winner may still **wait**
+- At most **one** `j` matches: a master selects one slave
+- `MGnt = NormalGnt | ErrGnt`: plus the **error responder**
+
+### `NormalGnt`: example
+
+Both masters want the DMEM in the same cycle:
+
+| Cycle | `GrantM[DMEM]` | `SReq[DMEM]` | `SGnt[DMEM]` | `NormalGnt` |
+|---|---|---|---|---|
+| 1: both want DMEM | `01` (D) | 1 | 1 | `01`: D granted |
+| 2: DMEM busy | `10` (I) | 0 | – | `00`: I waits |
+
+- Cycle 2: the arbiter **already names** I, but `SReq` is 0
+- No `gnt` for I until the DMEM has answered D: **cycle 3**
 :::
 
 ::: {.content-visible unless-format="revealjs"}
@@ -1116,6 +1264,8 @@ ErrGnt`, which we describe at the end of this chapter.
 ![`SlaveSel` and `SlaveReqM` hold the same bits, seen from two sides. `SlaveSel[m]` has a row for each master, with one bit per slave. `SlaveReqM[s]` has a row for each slave, with one bit per master. Here the data master stores to the GPIO and the instruction master fetches from the IMEM.](../images/blocks/xbar-arrays.svg){#fig-xbar-arrays}
 
 ::: {.content-visible when-format="revealjs"}
+### Selects, requests, and grants
+
 ```systemverilog
   logic [NUM_SLAVES-1:0]  SlaveSel[NUM_MASTERS];   // one-hot, per master
   logic [NUM_MASTERS-1:0] SlaveReqM[NUM_SLAVES];   // requests per slave
@@ -1133,7 +1283,11 @@ ErrGnt`, which we describe at the end of this chapter.
   wants each slave"
 - `GrantM[s]` = arbiter output, drives the **request mux** of slave `s`
 
+### Example: no contention
+
 ![Example: D stores to GPIO, I fetches from IMEM](../images/blocks/xbar-ex1.svg){#fig-xbar-ex1-slide}
+
+### Example: contention
 
 ![Example: both want the DMEM, the arbiter connects D](../images/blocks/xbar-ex2a.svg){#fig-xbar-ex2a-slide}
 :::
@@ -1228,16 +1382,86 @@ No slave sees the request, and no arbiter grants anything.
 ![One copy of the response generate loop, `gen_response[m]`, for the data master. The pending slave register is loaded with the index of the granted slave, and it selects which slave's `rvalid` and `rdata` reach the master. Here the data master was granted the DMEM, so the response of the DMEM goes to it.](../images/blocks/xbar-gen-response.svg){#fig-xbar-gen-response}
 
 ::: {.content-visible when-format="revealjs"}
+### Routing the responses: what to remember
+
 - Address phase: master → slave, response phase: slave → master
 - OBI responses have **no ID**: `rvalid` and `rdata` just arrive
-- The crossbar must **remember** who asked whom, per master:
-  - `PendValid[m]`: master `m` is waiting
-  - `PendSlave[m]`: **index** of the slave that owes the answer
-  - loaded on `NormalGnt[m]`, cleared on `MRvalid[m]`
-- One copy per master: `generate for` over `m`, label `gen_response`
-- `MRvalid[m] = PendValid[m] & SRvalid[PendSlave[m]]`
-- `MRdata[m]`: the data of **that** slave, a mux selected by a **register**
+- By then the master may already show a **new address**
+- The crossbar must **remember** at the grant who owes whom an answer
+
+```systemverilog
+  localparam int unsigned SEL_W = (NUM_SLAVES > 1) ? $clog2(NUM_SLAVES) : 1;
+
+  logic [SEL_W-1:0]        PendSlave[NUM_MASTERS];
+  logic [NUM_MASTERS-1:0]  PendValid;
+```
+
+- `PendValid[m]`: master `m` is **waiting** for a response
+- `PendSlave[m]`: **binary index** of the slave that owes it, `$clog2(5) = 3` bits
 - Works because **one outstanding transaction** per master
+
+### Pending slave register
+
+![ASM chart of the pending slave register of master `m`: `PendValid[m]` is the state](../images/blocks/xbar-pend-slave-asm.svg){#fig-xbar-pend-slave-slide}
+
+- `PendValid[m]` is the **state**: IDLE (0) or WAIT (1)
+- IDLE → WAIT on `NormalGnt[m]`: store the index `j` of the slave that accepted
+- WAIT: route **that** slave's response, back to IDLE on `MRvalid[m]`
+
+### Pending slave register: `gen_response`
+
+```systemverilog
+  generate
+    for (m = 0; m < NUM_MASTERS; m++) begin : gen_response
+      always_ff @(posedge clk)
+        if (reset) begin
+          PendValid[m] <= 1'b0;
+          PendSlave[m] <= '0;
+        end else if (NormalGnt[m]) begin
+          PendValid[m] <= 1'b1;
+          for (int j = 0; j < NUM_SLAVES; j++)
+            if (GrantM[j][m] & SReq[j] & SGnt[j]) PendSlave[m] <= SEL_W'(j);
+        end else if (MRvalid[m]) begin
+          PendValid[m] <= 1'b0;
+        end
+      ...
+```
+
+- One copy **per master**: `generate for` over `m`, label `gen_response`
+- **Loaded** in the cycle of the grant, `NormalGnt[m]`
+- Inner loop finds the slave `j` with the **same condition** as `NormalGnt`
+  - an **encoder**: one-hot grant → binary index
+  - `SEL_W'(j)`: cuts the integer `j` to the register width
+- **Cleared** when the response arrives, `MRvalid[m]`: master is free again
+
+### Response mux
+
+```systemverilog
+      assign MRvalid[m] = (PendValid[m] & SRvalid[PendSlave[m]]) | ErrPend[m];
+      assign MRdata[m*32 +: 32] = ErrPend[m] ? 32'b0
+                                             : SRdata[PendSlave[m]*32 +: 32];
+    end
+  endgenerate
+```
+
+- `SRvalid[PendSlave[m]]`: valid of **the** slave that master `m` waits for
+- `SRdata[PendSlave[m]*32 +: 32]`: data of the **same** slave
+- The read data mux of a bus, but selected by a **register**, not by the address
+  - the address has **long changed** when the response arrives
+- `ErrPend[m]`: response of the **error responder**, zero data
+
+### Routing the responses: example
+
+The data master loads from the DMEM:
+
+| Cycle | Event | `PendValid[D]` | `PendSlave[D]` | `MRvalid[D]` |
+|---|---|---|---|---|
+| 1 | `NormalGnt[D] = 1`, DMEM granted | 0 → 1 | – → 1 (DMEM) | 0 |
+| 2 | DMEM raises `SRvalid[1]` | 1 → 0 | 1 | **1**, `MRdata` = DMEM data |
+
+- Cycle 2: the mux of master D selects **input 1**, the DMEM
+- The mux of master I looks at **its own** register and **ignores** the DMEM
+- A prefetcher with several fetches in flight would need a **FIFO** per master
 :::
 
 ::: {.content-visible unless-format="revealjs"}
@@ -1296,7 +1520,10 @@ with the same condition as `NormalGnt` itself. The loop turns the one-hot
 grant into the binary index `j`, so it works as an encoder. The cast
 `SEL_W'(j)` cuts the integer `j` down to the width of the register. When the
 response arrives, `MRvalid[m]` clears `PendValid[m]`, and the master is free
-for its next transaction.
+for its next transaction. @fig-xbar-pend-slave shows the same behavior as an
+ASM chart, with `PendValid[m]` as the state.
+
+![ASM chart of the pending slave register of master `m`. The register `PendValid[m]` acts as the state: IDLE when no response is owed, WAIT when one is. In IDLE, a grant stores the index `j` of the slave that accepted the request and moves the register to WAIT. In WAIT, the response multiplexer passes the response of the stored slave to the master, and the response returns the register to IDLE. The error responder is left out.](../images/blocks/xbar-pend-slave-asm.svg){#fig-xbar-pend-slave}
 
 The two `assign` statements route the response. The expression
 `SRvalid[PendSlave[m]]` selects the valid signal of the slave that master `m`
@@ -1331,6 +1558,8 @@ have to be put back in order. That is a design step, not a small change.
 ![Both masters read the DMEM window in the same cycle. The crossbar grants the data master first and the instruction master two cycles later, and routes each response to the master that asked.](../images/waves/xbar_contention.svg){#fig-xbar-contention}
 
 ::: {.content-visible when-format="revealjs"}
+### Two masters, one slave
+
 - Cycle 1: both request the DMEM, the arbiter grants **D**
 - Cycle 2: DMEM answers D, `SlaveBusy` **blocks** I
 - Cycle 3: busy is clear, the arbiter grants **I**
@@ -1446,5 +1675,5 @@ this hardware is built by `generate for` loops whose bounds come from
 `hipv_soc_pkg`, so the crossbar grows with the address map.
 
 In the next chapters we describe the slaves behind the crossbar, starting
-with the memory.
+with the peripherals and ending with the memory.
 :::

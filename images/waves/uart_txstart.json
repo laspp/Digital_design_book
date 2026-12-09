@@ -1,0 +1,20 @@
+{
+ "signal": [
+  { "name": "clk",      "wave": "p....." },
+  { "name": "WrTx",     "wave": "010..." },
+  { "name": "ObiWdata", "wave": "x=x...", "data": ["0xA3"] },
+  { "name": "TxData",   "wave": "=.=...", "data": ["0x00", "0xA3"] },
+  {},
+  [ "without the fix",
+   { "name": "Start = WrTx",   "wave": "010..." },
+   { "name": "byte sent",      "wave": "x.=...", "data": ["0x00"] }
+  ],
+  {},
+  [ "HIPV",
+   { "name": "Start = TxStartQ", "wave": "0.10.." },
+   { "name": "byte sent",        "wave": "x..=..", "data": ["0xA3"] }
+  ]
+ ],
+ "head": { "text": "Why tx_start is delayed by one cycle", "tick": 0 },
+ "config": { "hscale": 2 }
+}

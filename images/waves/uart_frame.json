@@ -1,0 +1,9 @@
+{
+ "signal": [
+  { "name": "Tx",  "wave": "1010....101." },
+  { "name": "bit", "wave": "x==========x",
+    "data": ["start", "D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "stop"] }
+ ],
+ "head": { "text": "One 8N1 frame on the line: the byte 0x41 (ASCII A), LSB first" },
+ "config": { "hscale": 2 }
+}

@@ -26,6 +26,7 @@ book:
     - chapters/07-pipeline-hazards.qmd
     - chapters/07b-soc.qmd
     - chapters/07c-hipv-soc.qmd
+    - chapters/07d-obi-slaves.qmd
     - chapters/08-memory.qmd
     - chapters/09-cocotb-verification.qmd
     - references.qmd

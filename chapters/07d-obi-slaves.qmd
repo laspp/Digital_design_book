@@ -1,0 +1,1395 @@
+---
+title: "Peripherals as OBI slaves"
+format:
+  revealjs:
+    slide-level: 3
+    scrollable: true
+    smaller: true
+---
+
+# Peripherals as OBI slaves {#sec-obi-slaves .unnumbered}
+
+## Goal for this week
+
+- Know what a slave must do to work behind the crossbar
+- Build an OBI slave peripheral from four parts: custom logic, register
+  map, OBI slave interface, and a software driver
+- Start with the GPIO, the smallest useful slave, then extend the same
+  pattern to the timer and the UART
+- Write the C drivers that use the peripherals with loads and stores
+- Attach a new slave to the SoC
+
+## What a slave must do
+
+### From a store to a register
+
+::: {.content-visible when-format="revealjs"}
+- `sw t0, 0(t1)` with `t1 = 0x2000_2000`
+  1. LSU starts an OBI **write** on the data port
+  2. crossbar **decoder**: `0x2000_2xxx` → slave `SLAVE_GPIO`
+  3. crossbar **arbiter**: GPIO free, the data master wins
+  4. **GPIO** accepts the address phase, writes its register, answers
+  5. crossbar routes `rvalid` back, the LSU retires the store
+- Previous chapter: steps 1 to 3 and 5
+- **This chapter: step 4**, the slave side
+:::
+
+::: {.content-visible unless-format="revealjs"}
+In the [previous chapter](07c-hipv-soc.qmd) we followed a store from the LSU
+to the crossbar. The decoder matched the address against the address map,
+the arbiter of the selected slave granted the data master, and the request
+multiplexer passed the address phase to the slave port. Then the crossbar
+waited for the slave to answer, and routed the response back to the master.
+What happens inside the slave was left open. In this chapter we fill this
+gap.
+
+Take the store `sw t0, 0(t1)` with `t1 = 0x2000_2000`. The address falls in
+the region of the GPIO, so the crossbar raises `SReq[SLAVE_GPIO]` and
+presents the address, the write flag, the byte enables, and the data on the
+GPIO port. The GPIO must now accept the request, write the value of `t0`
+into its output register, and give one response, so that the LSU can retire
+the store. We build three such slaves: the GPIO, the timer, and the UART.
+They share almost all of their bus logic, so we develop it once, on the
+simplest example, and then reuse it.
+:::
+
+### The contract with the crossbar
+
+::: {.content-visible when-format="revealjs"}
+- **One response per accepted request**, also for **writes**
+  - the LSU waits for `rvalid` on a store
+  - no response: the core **hangs** on the first `sw`
+- **Capture the address** at the handshake
+  - `ObiAddr` is valid only in the address phase
+- **`Gnt` does not depend on `Req`**
+  - always-ready slave: `ObiGnt = 1'b1`
+- Responses **in order**, one at a time
+- Our OBI subset: no `rready`, no `err`
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The crossbar asks little of a slave, but what it asks is strict. A slave
+must give **exactly one response for every request that it accepts**, and
+this includes writes. A write returns no data, but the LSU still waits for
+`rvalid` before it lets the store leave the Memory stage. A slave that
+answers only reads would hang the core on its first `sw`.
+
+A slave must also **capture what it needs from the address phase**. The
+address and the write flag are valid only while `req` is high, and the
+crossbar is free to change them after the handshake. The response comes at
+least one cycle later, so a slave that selects its read data with the live
+`ObiAddr` would answer with the wrong register.
+
+Finally, the **grant must not depend on the request**. The grant says that
+the slave is able to accept a request in this cycle, whether or not one is
+there. In OBI, a transfer happens in the cycle where `req` and `gnt` are
+both high. Our peripherals can always accept a request, so their grant is
+the constant `1'b1`. A slave that needs time would drive its own ready signal
+here instead.
+
+The subset of OBI that the HIPV SoC uses has no `rready` and no `err`. The
+masters always accept a response, and errors are handled by the crossbar,
+which answers unmapped addresses itself.
+:::
+
+### Four parts of a peripheral
+
+![The anatomy of an OBI slave peripheral. The OBI slave interface accepts the request and produces the response one cycle later. The write decoder turns an accepted write into the enable of one register. The registers form the register map and connect the bus to the custom logic, which does the real work of the peripheral. The read mux selects the register to return, using the register index captured in the address phase.](../images/blocks/obi-slave-anatomy.svg){#fig-obi-slave-anatomy}
+
+::: {.content-visible when-format="revealjs"}
+### Four parts of a peripheral
+
+1. **Custom logic**: what the device does (counter, UART, pins)
+2. **Register map**: registers and their offsets, the software view
+3. **OBI slave interface** (the *wrapper*)
+   - accept and respond
+   - **write decoder**: one enable per register
+   - **read mux**: one register onto `ObiRdata`
+4. **Driver**: C functions that load and store the registers
+- Same structure in `gpio.sv`, `timer.sv`, `uart.sv`
+:::
+
+::: {.content-visible unless-format="revealjs"}
+Every peripheral in this chapter is built from the same four parts
+(@fig-obi-slave-anatomy). The **custom logic** is what the device really
+does: drive pins, count clock cycles, or send and receive serial frames. It
+knows nothing about the bus. The **register map** is the interface that the
+software sees. It lists the registers of the device, their offsets from the
+base address, and the meaning of their bits. The **OBI slave interface**
+wraps the custom logic and makes it a small memory-mapped device. It accepts
+the request, decodes writes into the enable of one register, selects the
+register to return on a read, and produces the response. The last part is
+not hardware at all: a **driver**, a handful of C functions that hide the
+register map behind names such as `gpio_write` or `uart_putc`.
+
+This division is the same one that the FPRO platform used in the earlier
+generations of this course, and it has a practical reason. The custom logic
+can be designed and tested on its own, without a bus. The wrapper is almost
+the same for every device, so once we understand it for one peripheral we
+understand it for all of them. And the driver isolates the programs from
+the register map, so that a change in the hardware touches one C file.
+:::
+
+### No state machine
+
+::: {.content-visible when-format="revealjs"}
+- FPRO (earlier years): slave FSM with **ADDR** and **RESP** states
+  - latch the request, write in RESP, `gnt = 0` during RESP
+- HIPV peripherals: **no FSM**
+  - every access takes **one cycle**
+  - `ObiGnt = 1`, `ObiRvalid` = accepted request **delayed** by one flop
+  - **write** in the address phase, **read** in the response phase
+- Simpler, and back-to-back requests are possible
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The OBI slaves of the earlier FPRO platform used a small state machine with
+two states, ADDR and RESP. In ADDR the slave waited for the handshake and
+latched the address, the write flag, and the data. In RESP it performed the
+write from the latched copy and raised `rvalid`, and it held `gnt` low so
+that no second request could arrive in the meantime.
+
+The HIPV peripherals do without the state machine. Every register access
+completes in one cycle, so the slave can accept a new request in every
+cycle, and the response is simply the accepted request, delayed by one
+flip-flop. A write is performed directly in the address phase, from the
+live bus signals, because they are valid in that cycle. A read is answered
+in the response phase, from the register index captured at the handshake.
+The result is shorter, has no state to get wrong, and allows back-to-back
+requests. In the SoC, the crossbar does not send them, because it keeps a
+slave busy until its response has come back, but a slave should not depend
+on that. We describe this design on the GPIO.
+:::
+
+## GPIO: the base example
+
+### What a GPIO does
+
+::: {.content-visible when-format="revealjs"}
+- **General-purpose input/output**: software reads and drives pins
+- HIPV GPIO: two independent groups of pins
+  - `GpioOut`: outputs, on the board: **8 LEDs**
+  - `GpioIn`: inputs, on the board: **8 slide switches**
+- Custom logic: **none**, just two registers
+- Base address `0x2000_2000` (`GPIO_BASE`)
+:::
+
+::: {.content-visible unless-format="revealjs"}
+A general-purpose input/output (GPIO) block lets software read and drive
+pins of the chip directly. It is the simplest useful peripheral, and the
+first one that brings up a new board, because a blinking LED needs nothing
+else. The HIPV GPIO has two independent groups of pins: `GpioOut` drives
+outputs, and `GpioIn` reads inputs. On the Nexys A7 board, the outputs are
+connected to eight LEDs and the inputs to eight slide switches. The width of
+both groups is a parameter, eight by default.
+
+The GPIO has almost no custom logic. It is just an output register that
+drives the pins and an input register that samples them. This makes it the
+right place to study the OBI slave interface without distraction. Its region
+in the address map starts at `GPIO_BASE = 0x2000_2000`.
+:::
+
+### Register map of the GPIO
+
+::: {.content-visible when-format="revealjs"}
+| Offset | Name | Access | Function |
+|---|---|---|---|
+| `0x00` | `GPO` | RW | drives `GpioOut`, reads back the last value |
+| `0x04` | `GPI` | RO | the `GpioIn` pins, registered once |
+
+- Register **index** = `ObiAddr[6:2]`: word offsets, up to 32 registers
+- Upper bits: already decoded by the crossbar
+- `ObiAddr[1:0]`: always `00`, registers are words
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The register map has two entries:
+
+| Offset | Name | Access | Function |
+|---|---|---|---|
+| `0x00` | `GPO` | read/write | output register, drives `GpioOut`, reads back the last value written |
+| `0x04` | `GPI` | read-only | the `GpioIn` pins, registered once |
+
+All HIPV peripherals use the same addressing. Registers are 32-bit words, so
+the two lowest address bits are always zero. The register index is
+`ObiAddr[6:2]`, which leaves room for 32 registers per peripheral. The bits
+above bit 6 select the peripheral itself, and the crossbar has already
+decoded them, so the slave ignores them. This is the same split of the
+address into *module bits* and *register bits* that the FPRO platform used.
+:::
+
+### Interface of the GPIO
+
+```systemverilog
+module gpio #(parameter NUM_IN = 8, parameter NUM_OUT = 8) (
+  input  logic               clk, reset,
+  // OBI slave port
+  input  logic               ObiReq,
+  output logic               ObiGnt,
+  input  logic [31:0]        ObiAddr,
+  input  logic               ObiWe,
+  input  logic [3:0]         ObiBe,
+  input  logic [31:0]        ObiWdata,
+  output logic               ObiRvalid,
+  output logic [31:0]        ObiRdata,
+  // pins
+  input  logic [NUM_IN-1:0]  GpioIn,
+  output logic [NUM_OUT-1:0] GpioOut);
+```
+
+::: {.content-visible when-format="revealjs"}
+- **OBI slave port**: the eight signals of the subset, mirror of the master
+- **Pins**: the custom side, parameterized width
+- Same OBI port in **every** peripheral and in the memory
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The port list has two groups. The OBI slave port has the eight signals of
+our subset, with the directions mirrored with respect to a master: the
+request, the address, the write flag, the byte enables, and the write data
+come in, and the grant, the response valid, and the read data go out. Every
+slave of the SoC, including the memory, has exactly this port, so the SoC
+top level connects all of them to the crossbar in the same way. The second
+group is the custom side of the device, here the two groups of pins.
+:::
+
+### The OBI slave interface
+
+```systemverilog
+  // Every access completes in one cycle, so a new request can always
+  // be accepted. Gnt does not depend on Req.
+  assign ObiGnt = 1'b1;
+  assign Accept = ObiReq & ObiGnt;
+
+  // the response follows the accepted request one cycle later
+  flopenr #(1) validreg(.clk(clk), .reset(reset), .en(1'b1),
+                        .D(Accept), .Q(ObiRvalid));
+  flopenr #(1) wereg(.clk(clk), .reset(reset), .en(Accept),
+                     .D(ObiWe), .Q(WeQ));
+  flopenr #(5) addrreg(.clk(clk), .reset(reset), .en(Accept),
+                       .D(ObiAddr[6:2]), .Q(AddrQ));
+```
+
+::: {.content-visible when-format="revealjs"}
+- `Accept`: the **handshake** of the address phase
+- `validreg`: `ObiRvalid` = `Accept` one cycle later
+  - exactly **one** response per accepted request
+- `wereg`, `addrreg`: **capture** `ObiWe` and the register index
+  - enabled by `Accept`, held for the response phase
+- Built from `flopenr`, the generic enabled flip-flop
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The OBI slave interface is three flip-flops and two assignments. The grant
+is the constant one, and `Accept` marks the handshake of the address phase.
+The flip-flop `validreg` delays `Accept` by one cycle and produces
+`ObiRvalid`. Every accepted request therefore produces exactly one response,
+one cycle later, whether it was a read or a write. This one line fulfils the
+most important rule of the contract.
+
+The other two flip-flops capture what the response phase needs. `wereg`
+stores the write flag, and `addrreg` stores the register index. Both are
+enabled by `Accept`, so they change only at a handshake, and they hold their
+value through the response phase. The flip-flops are instances of
+`flopenr`, the generic flip-flop with enable and synchronous reset from
+`rtl/generic`, the same cell that the pipeline registers of the core use.
+:::
+
+### The write path
+
+```systemverilog
+  assign ByteMask = {{8{ObiBe[3]}}, {8{ObiBe[2]}}, {8{ObiBe[1]}}, {8{ObiBe[0]}}};
+  assign WrGpo    = Accept & ObiWe & (ObiAddr[6:2] == GPO);
+
+  flopenr #(NUM_OUT) gporeg(.clk(clk), .reset(reset), .en(WrGpo),
+                            .D(ObiWdata[NUM_OUT-1:0] & ByteMask[NUM_OUT-1:0]),
+                            .Q(GpioOut));
+```
+
+::: {.content-visible when-format="revealjs"}
+- **Write decoder**: `WrGpo` = handshake **and** write **and** index `GPO`
+  - decoded in the **address phase**, from the live bus
+- One **enable per writable register**, here only one
+- `ByteMask`: each `ObiBe` bit widened to 8 bits
+  - disabled bytes are written as **zero**, not kept
+  - drivers write the GPIO **a full word** at a time
+- `gporeg` drives the pins **directly**
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The write decoder produces one enable for each writable register. The GPIO
+has only one, `WrGpo`, which is high in the cycle of a handshake for a write
+to index `GPO`. The decoder uses the live address and write flag, because a
+write is performed in the address phase, while they are valid. At the next
+clock edge, `gporeg` takes the new value, and the pins change.
+
+The byte enables need a decision. A store of a byte or a halfword sets only
+some bits of `ObiBe`, and the bytes that are not enabled should, strictly
+speaking, keep their old value. The HIPV peripherals take a simpler route:
+`ByteMask` widens every bit of `ObiBe` to eight bits, and the data is ANDed
+with it, so bytes that are not enabled are written as zero. This costs one
+AND gate per bit instead of a read-modify-write, and it is documented in the
+register map. The drivers simply write peripheral registers a full word at
+a time. The memory, which must honour the byte enables exactly, does the
+full merge, as we will see in the next chapter.
+:::
+
+### Input and read path
+
+```systemverilog
+  // inputs are registered once before they can be read
+  flopenr #(NUM_IN) gpireg(.clk(clk), .reset(reset), .en(1'b1),
+                           .D(GpioIn), .Q(GpioInQ));
+
+  always_comb begin
+    ObiRdata = '0;
+    if (ObiRvalid & ~WeQ)
+      case (AddrQ)
+        GPO:     ObiRdata = 32'(GpioOut);
+        GPI:     ObiRdata = 32'(GpioInQ);
+        default: ObiRdata = '0;
+      endcase
+  end
+```
+
+::: {.content-visible when-format="revealjs"}
+- `gpireg`: input pins sampled **every cycle**
+  - stable value for the whole response cycle
+  - the switches are **asynchronous** to `clk`: one flop is the minimum,
+    two flops make a synchronizer
+- **Read mux** in the **response phase**, by the captured `AddrQ`
+- Zero when there is no read response
+  - responses of all slaves can be **ORed** without harm
+- `32'(...)`: cast, zero-extends the narrow register
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The input pins pass through one register, `gpireg`, which samples them in
+every cycle. The value that the read returns is therefore stable for the
+whole response cycle, even if a switch moves at that moment. The switches
+are asynchronous to the clock, and a single flip-flop is the minimum
+protection. A proper synchronizer uses two flip-flops in series, to give a
+metastable first stage a full cycle to settle, a topic that we take up when
+we discuss clock domains.
+
+The read mux is a `case` on the captured index `AddrQ`, evaluated in the
+response phase, when `ObiRvalid` is high. A register that is narrower than
+32 bits is zero-extended with the cast `32'(...)`. When there is no read
+response, the mux returns zero. The crossbar does not need this, because it
+selects the response of one slave, but it is a good habit: a bus whose idle
+slaves drive zeros can combine their read data with a plain OR.
+:::
+
+### The GPIO at work
+
+![The GPIO in two accesses. In cycle 1 a write of `0x0F` to `GPO` is accepted, `gporeg` takes the value at the next edge, and `ObiRvalid` answers the write in cycle 2. In cycle 4 a read of `GPI` is accepted, and in cycle 5 the read mux returns the input pins, selected by the captured `AddrQ`.](../images/waves/gpio_access.svg){#fig-gpio-access}
+
+::: {.content-visible when-format="revealjs"}
+### The GPIO at work
+
+- Cycle 1: **write** of `GPO` accepted (`ObiReq & ObiGnt`)
+  - `WrGpo = 1`, `GpioOut` changes at the **next edge**
+- Cycle 2: `ObiRvalid = 1`, **response to the write**, no data
+- Cycle 4: **read** of `GPI` accepted, `AddrQ` captured
+- Cycle 5: `ObiRvalid = 1`, `ObiRdata = GpioInQ`
+- Address phase: **1 cycle**, response: **1 cycle later**
+:::
+
+::: {.content-visible unless-format="revealjs"}
+@fig-gpio-access shows a write followed by a read. In cycle 1 the request
+for a write to `GPO` meets the constant grant, so `Accept` and `WrGpo` are
+high, and at the end of the cycle `gporeg` takes the value `0x0F`, which
+appears on the pins in cycle 2. In the same edge, `validreg` captures
+`Accept`, so `ObiRvalid` is high in cycle 2 and answers the write. In
+cycle 4 a read of `GPI` is accepted. `addrreg` captures the index, and in
+cycle 5 the read mux uses it to put the registered input pins on
+`ObiRdata`, together with `ObiRvalid`. Every access takes one cycle of
+address phase, and its response follows one cycle later.
+:::
+
+### The complete GPIO
+
+![The GPIO peripheral. The OBI slave interface on top produces `ObiRvalid`, `WeQ`, and `AddrQ`. The write path decodes `WrGpo` and loads the output register `gporeg`, which drives the pins. The input pins are registered in `gpireg`. The read mux selects one of the two registers with `AddrQ` in the response phase.](../images/blocks/gpio-slave.svg){#fig-gpio-slave}
+
+::: {.content-visible unless-format="revealjs"}
+@fig-gpio-slave puts the pieces together. It is worth noticing how little of
+it is specific to the GPIO. The OBI slave interface, the byte mask, and the
+structure of the read mux will appear unchanged in the timer and in the UART.
+What changes from one peripheral to the next is the number of registers,
+and the custom logic behind them.
+:::
+
+### The GPIO driver
+
+```c
+#define REG32(addr) (*(volatile uint32_t *)(addr))
+
+#define GPIO_BASE   0x20002000u
+#define GPIO_OUT    REG32(GPIO_BASE + 0x00)  /* drives the pins, reads back */
+#define GPIO_IN     REG32(GPIO_BASE + 0x04)  /* registered input pins */
+
+static inline void     gpio_write(uint32_t value) { GPIO_OUT = value; }
+static inline uint32_t gpio_read_in(void)         { return GPIO_IN; }
+```
+
+::: {.content-visible when-format="revealjs"}
+- `REG32`: an address cast to a **pointer**, then dereferenced
+  - assignment → `sw`, use → `lw`
+- **`volatile`**: every access really goes to the bus
+  - without it, the compiler may **merge** or **drop** accesses
+- Register map in `sw/bsp/hipv.h`, mirrors `hipv_soc_pkg`
+- `gpio_write(1u << 3)`: LED 3 on
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The driver of the GPIO is two lines, in `sw/bsp/hipv.h` and `sw/bsp/bsp.h`.
+The macro `REG32` turns an address into a pointer to a 32-bit word and
+dereferences it, so `GPIO_OUT = value` compiles to a `sw` to `0x2000_2000`,
+and reading `GPIO_IN` compiles to a `lw` from `0x2000_2004`. The qualifier
+`volatile` is essential. It tells the compiler that every access has an
+effect outside the program, so it must not merge two stores into one, keep
+a loaded value in a register, or remove a store whose value is never read.
+Without it, a loop that polls an input could be compiled into a loop that
+never looks at the bus again.
+
+The header mirrors the address map of `hipv_soc_pkg` and the register maps
+of the peripherals. The two must be kept in step by hand. A mismatch is
+silent: the program simply writes to an address that the hardware does not
+answer as expected.
+:::
+
+## Timer: more registers and a counter
+
+### What changes from the GPIO
+
+::: {.content-visible when-format="revealjs"}
+- Same OBI slave interface, **line for line**
+- New: **custom logic**, a 64-bit counter and a comparator
+- **Five** registers: configuration, count, compare
+- **Read-only** registers that are wider than one word
+- An output to the outside: `Overflow`
+- Base address `0x2000_1000` (`TIMER_BASE`)
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The timer is the second step. Its OBI slave interface is the same as the
+one of the GPIO, line for line. What is new is real custom logic: a 64-bit
+counter that counts clock cycles, and a comparator that signals when the
+counter reaches a programmed value. The timer has five registers instead of
+two, some of them are read-only, and the counter is wider than one bus
+word, which raises a question for the software. The region of the timer
+starts at `TIMER_BASE = 0x2000_1000`.
+
+A cycle counter is the basis of every delay and every time measurement in a
+program. Our core has no `mcycle` CSR, and the timer fills this gap. Its
+compare output is also the future source of the machine-timer interrupt,
+once the core supports traps.
+:::
+
+### Register map of the timer
+
+::: {.content-visible when-format="revealjs"}
+| Offset | Name | Access | Function |
+|---|---|---|---|
+| `0x00` | `CONF` | RW | bit 0: enable counting, bit 1: clear counter |
+| `0x04` | `COUNT_LO` | RO | counter bits 31:0 |
+| `0x08` | `COUNT_HI` | RO | counter bits 63:32 |
+| `0x0C` | `CMP_LO` | RW | compare value bits 31:0 |
+| `0x10` | `CMP_HI` | RW | compare value bits 63:32 |
+
+- Writes to `COUNT_*`: **accepted, ignored**, still get a response
+:::
+
+::: {.content-visible unless-format="revealjs"}
+| Offset | Name | Access | Function |
+|---|---|---|---|
+| `0x00` | `CONF` | read/write | bit 0 enables counting, bit 1 holds the counter at zero |
+| `0x04` | `COUNT_LO` | read-only | bits 31:0 of the counter |
+| `0x08` | `COUNT_HI` | read-only | bits 63:32 of the counter |
+| `0x0C` | `CMP_LO` | read/write | bits 31:0 of the compare value |
+| `0x10` | `CMP_HI` | read/write | bits 63:32 of the compare value |
+
+A read-only register has no write enable. A store to `COUNT_LO` is still
+accepted and still gets its response, because the contract requires it, but
+it changes nothing. Software cannot set the counter. It can only clear it
+through `CONF`.
+:::
+
+### Writable registers
+
+```systemverilog
+  assign ByteMask    = {{8{ObiBe[3]}}, {8{ObiBe[2]}}, {8{ObiBe[1]}}, {8{ObiBe[0]}}};
+  assign MaskedWdata = ObiWdata & ByteMask;
+
+  assign WrConf  = Accept & ObiWe & (ObiAddr[6:2] == CONF);
+  assign WrCmpLo = Accept & ObiWe & (ObiAddr[6:2] == CMPLO);
+  assign WrCmpHi = Accept & ObiWe & (ObiAddr[6:2] == CMPHI);
+
+  flopenr #(32) confreg(.clk(clk), .reset(reset), .en(WrConf),
+                        .D(MaskedWdata), .Q(Conf));
+  flopenr #(32) cmploreg(.clk(clk), .reset(reset), .en(WrCmpLo),
+                          .D(MaskedWdata), .Q(CmpLo));
+  flopenr #(32) cmphireg(.clk(clk), .reset(reset), .en(WrCmpHi),
+                         .D(MaskedWdata), .Q(CmpHi));
+```
+
+::: {.content-visible when-format="revealjs"}
+- Write decoder: **one enable per writable register**, same pattern as `WrGpo`
+- Three writable registers → three `Wr*` lines, three `flopenr`
+- No `Wr` line for `COUNT_LO`, `COUNT_HI`: **read-only** by construction
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The write decoder grows by one line for each writable register. Each line
+is the same expression as `WrGpo`, with a different index, and each enable
+loads one `flopenr`. Read-only registers are read-only simply because there
+is no line for them. Comparing this with the GPIO shows the scaling rule of
+the wrapper: a new register costs one decoder line, one flip-flop instance,
+and one `case` item in the read mux.
+:::
+
+### Counter and compare
+
+```systemverilog
+  // Conf[0] enables counting, Conf[1] holds the counter in reset
+  counter #(64) cnt(.clk(clk), .reset(reset | Conf[1]), .en(Conf[0]),
+                    .Count(Count));
+
+  assign Overflow = (Count >= {CmpHi, CmpLo});
+```
+
+![The timer peripheral. `Conf` enables and clears the 64-bit counter. The comparator compares the count with the 64-bit compare value and drives the `Overflow` level. The read mux returns any of the five registers. The OBI slave interface and the write decoder are the same as in the GPIO and are not shown.](../images/blocks/timer-slave.svg){#fig-timer-slave}
+
+::: {.content-visible when-format="revealjs"}
+### Counter and compare
+
+- `counter #(64)`: the generic counter from `rtl/generic`
+  - `en = Conf[0]`: count while enabled
+  - `reset | Conf[1]`: **held at zero** while bit 1 is set
+- `Overflow = Count >= {CmpHi, CmpLo}`
+  - a **level**, not a sticky flag
+  - both compare registers reset to **0** → `Overflow = 1` out of reset
+  - program the compare **before** enabling
+- `Overflow` → `TimerOverflow` pin, LED on the board, future interrupt
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The custom logic is two lines (@fig-timer-slave). The counter is an
+instance of the generic `counter` from `rtl/generic`. Bit 0 of `CONF` is its
+enable, and bit 1 is ORed into its reset, so the counter is held at zero for
+as long as the bit is set. Clearing the counter is therefore a write of
+`CONF = 2` followed by a write of `CONF = 1`, which releases the clear and
+starts counting.
+
+The comparator produces `Overflow`, which is high whenever the count has
+reached the 64-bit compare value. It is a level, not a sticky flag: it stays
+high as long as the condition holds, and nothing has to clear it. Both
+compare registers reset to zero, so `Overflow` is asserted right out of
+reset, before the program has done anything. Software must program the
+compare value before it relies on the output. In the SoC, `Overflow` leaves
+the chip as `TimerOverflow` and lights an LED on the board. Once the core
+has interrupts, it will be the machine-timer interrupt request.
+
+The standalone version of this timer, from which the HIPV one was derived,
+had a subtle bug here. Its counter had a separate clear input that was never
+connected, so it floated. The generic counter has no
+such input, and the clear goes through the reset, which leaves nothing
+unconnected.
+:::
+
+### Read path of the timer
+
+```systemverilog
+  always_comb begin
+    ObiRdata = '0;
+    if (ObiRvalid & ~WeQ)
+      case (AddrQ)
+        CONF:    ObiRdata = Conf;
+        COUNTLO: ObiRdata = Count[31:0];
+        COUNTHI: ObiRdata = Count[63:32];
+        CMPLO:   ObiRdata = CmpLo;
+        CMPHI:   ObiRdata = CmpHi;
+        default: ObiRdata = '0;
+      endcase
+  end
+```
+
+::: {.content-visible when-format="revealjs"}
+- Same structure as the GPIO, five items
+- 64-bit counter → **two** words, `COUNT_LO` and `COUNT_HI`
+- A 32-bit core reads it with **two loads**, in two different cycles
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The read mux has five items, and the 64-bit values appear as two words
+each. A 32-bit processor reads the counter with two loads, and the loads
+happen in different cycles, while the counter keeps running. This is a
+problem that the hardware leaves to the software.
+:::
+
+### Reading a 64-bit counter
+
+```c
+uint64_t timer_get(void)
+{
+    /* Re-read the high word to detect a carry between the two reads. */
+    uint32_t hi  = TIMER_COUNT_HI;
+    uint32_t lo  = TIMER_COUNT_LO;
+    uint32_t hi2 = TIMER_COUNT_HI;
+
+    if (hi != hi2) {
+        lo = TIMER_COUNT_LO;            /* low word wrapped, re-read it */
+        hi = hi2;
+    }
+    return ((uint64_t)hi << 32) | lo;
+}
+```
+
+::: {.content-visible when-format="revealjs"}
+- Two loads, a few cycles apart: the low word may **wrap** in between
+  - `hi = 0x0000_0000`, then `lo` wraps: read `0x0000_0000_0000_0002`
+  - true value `0x0000_0001_0000_0002`: **error of 2³²**
+- Fix in software: read `hi`, `lo`, `hi` again
+  - `hi` unchanged: `lo` belongs to it
+  - `hi` changed: re-read `lo`, use the new `hi`
+- Alternative in hardware: **latch** `COUNT_HI` when `COUNT_LO` is read
+:::
+
+::: {.content-visible unless-format="revealjs"}
+Suppose the counter is at `0x0000_0000_FFFF_FFFE` when the program reads
+`COUNT_HI` and gets zero. A few cycles later it reads `COUNT_LO`, but in the
+meantime the low word has wrapped, and it gets `0x0000_0002`. The program
+assembles `0x0000_0000_0000_0002`, while the true value is
+`0x0000_0001_0000_0002`. The result is wrong by 2^32^ cycles, more than a
+minute at 50 MHz, and it happens rarely enough to survive testing. A value
+that is read in parts and changes between the reads is called *torn*.
+
+`timer_get` avoids the torn read in software. It reads the high word, the
+low word, and the high word again. If both high words agree, no carry
+happened between them, and the low word belongs to them. If they differ, the
+low word has just wrapped, so the function reads it again and pairs it with
+the second high word. The same problem could be solved in hardware: a read
+of `COUNT_LO` could latch the high word into a shadow register, which a
+following read of `COUNT_HI` returns. This costs 32 flip-flops and makes the
+order of the reads part of the register map. HIPV keeps the hardware simple
+and solves it in the driver.
+:::
+
+### Timer driver
+
+```c
+void timer_start(void)
+{
+    /* compare first: Overflow is a level and the compare resets to 0 */
+    TIMER_CMP_LO = 0xFFFFFFFFu;
+    TIMER_CMP_HI = 0xFFFFFFFFu;
+    TIMER_CONF   = TIMER_CONF_CLEAR;    /* clear the counter */
+    TIMER_CONF   = TIMER_CONF_ENABLE;   /* and run */
+}
+
+void delay_cycles(uint32_t cycles)
+{
+    uint64_t target = timer_get() + cycles;
+    while (timer_get() < target)
+        ;
+}
+```
+
+::: {.content-visible when-format="revealjs"}
+- `timer_start`: compare to the maximum, **then** clear, **then** enable
+- `delay_cycles`: **busy wait**, polls the counter
+  - 50 MHz SoC clock: `delay_cycles(50000000)` = 1 s
+- No interrupts yet: polling is the only option
+:::
+
+::: {.content-visible unless-format="revealjs"}
+`timer_start` follows the rules of the register map. It first moves the
+compare value to the maximum, so that `Overflow` drops, then clears the
+counter, and finally enables it. `delay_cycles` is a busy wait: it computes
+the target count and polls the counter until it gets there. With the SoC
+clock of 50 MHz, `delay_cycles(50000000)` waits one second. This is how the
+`blink` example walks a light across the LEDs. Polling wastes the processor
+while it waits, but without interrupts it is the only option.
+:::
+
+## UART: a peripheral that takes time
+
+### Why the UART is different
+
+::: {.content-visible when-format="revealjs"}
+- GPIO, timer: a register access **is** the operation
+- UART: a byte takes a **frame** on the serial line
+  - 19200 baud: about **0.5 ms** per byte
+  - **26 000** clock cycles at 50 MHz
+- Bus access: 1 cycle. Serial transfer: thousands
+- Questions:
+  - what happens when software writes **faster** than the line?
+  - what happens when a byte **arrives** and nobody reads it?
+- Answer: **buffers** and a **status register**
+- Base address `0x2000_0000` (`UART_BASE`)
+:::
+
+::: {.content-visible unless-format="revealjs"}
+In the GPIO and the timer, a register access *is* the operation. Writing
+`GPO` changes the pins in the next cycle, and reading `COUNT_LO` returns the
+count at once. The UART is different. Sending a byte means sending a whole
+frame on a serial line, bit by bit. At 19200 baud a frame of ten bits takes
+about half a millisecond, which is about 26 000 cycles of the 50 MHz SoC
+clock. The bus access that starts the transfer takes one cycle.
+
+This mismatch raises two questions. What happens if the software writes the
+next byte before the line is free? And what happens to a received byte while
+the software is busy with something else? The answer is the same in both
+directions: a buffer between the bus and the serial engine, and a status
+register that tells the software whether the buffer can be used. The UART is
+the first peripheral where the custom logic and the bus run at very
+different speeds. Its region starts at `UART_BASE = 0x2000_0000`.
+:::
+
+### The UART frame
+
+![One 8N1 frame. The line idles high. A low start bit marks the beginning, the eight data bits follow with the least significant bit first, and a high stop bit ends the frame. The byte is `0x41`, the letter A.](../images/waves/uart_frame.svg){#fig-uart-frame}
+
+::: {.content-visible when-format="revealjs"}
+### The UART frame
+
+- **Universal asynchronous receiver-transmitter**: no shared clock
+- Line **idles high**
+- **8N1** frame: start bit (0), 8 data bits **LSB first**, no parity, stop bit (1)
+- **Baud rate**: bits per second, both sides must agree
+- Bit period in clock cycles: `SPEED = f_clk / baud`
+  - 50 MHz, 19200 baud: 2604, rounded to a multiple of 16 → **2592**
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The universal asynchronous receiver-transmitter (UART) sends bytes over a
+single wire in each direction, without a shared clock. The line idles high.
+A frame begins with a start bit, a low level for one bit period, which
+tells the receiver that a byte follows. The eight data bits come next, the
+least significant bit first, and a high stop bit ends the frame and returns
+the line to the idle level (@fig-uart-frame). This format, eight data bits,
+no parity, and one stop bit, is called 8N1.
+
+Without a shared clock, both sides must agree in advance on the duration of
+one bit, given as the baud rate in bits per second. The hardware measures
+the bit period in clock cycles. With the 50 MHz SoC clock and 19200 baud, a
+bit lasts 50 000 000 / 19 200 ≈ 2604 cycles. The driver rounds this down to
+a multiple of 16, to 2592, for a reason that we explain with the receiver.
+The error is 0.16 percent, far below what a UART tolerates.
+:::
+
+### The transmitter: `uarttx`
+
+![Inside `uarttx`. The baud rate generator gives one `Tick` per bit period. The shift register holds the byte and presents its least significant bit as `SerialBit`. The control FSM sequences the frame and drives the serial line `Tx` from a register.](../images/blocks/uarttx.svg){#fig-uarttx}
+
+::: {.content-visible when-format="revealjs"}
+### The transmitter: `uarttx`
+
+- Built in the **lab** as a standalone design, reused unchanged
+- `baudgen`: counts to `Limit - 1`, one `Tick` per **bit period**
+  - `Limit` is an **input**, set by software (`SPEED`)
+- `shiftreg`: `Load` the byte, `Shift` towards bit 0, `SerialOut = Q[0]`
+- `uarttxctrl`: FSM **IDLE → START → DATA (×8) → STOP**
+  - `Tx` from a **register**: no glitches on the line
+  - `Done`: one-cycle pulse at the end of the stop bit
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The transmitter is the design that we built in the laboratory, merged into
+one file with the same hierarchy (@fig-uarttx). The baud rate generator
+`baudgen` counts clock cycles from zero to `Limit - 1` and raises `Tick` for
+one cycle at the end of every bit period. In the lab, `Limit` was a
+parameter. In the SoC it is an input, driven by the `SPEED` register, so the
+software chooses the baud rate. The shift register `shiftreg` loads the byte
+and shifts it towards bit 0 after every data bit, so its output, `Q[0]`, is
+always the next bit to send.
+
+The control FSM `uarttxctrl` has four states. IDLE waits for `Start` and
+loads the shift register. START, DATA, and STOP each last one bit period,
+counted by `Tick`, and DATA repeats eight times. The serial line is driven
+from a register, so it never glitches, and it resets to one, the idle level.
+At the end of the stop bit, `Done` pulses for one cycle. This pulse is what
+the bus side of the UART will listen to.
+:::
+
+### The receiver: `uartrx`
+
+::: {.content-visible when-format="revealjs"}
+- Receiver does not know **when** a frame starts
+- **Oversampling**: sample the line **16×** per bit
+  - `baudgen` with `Limit >> 4`: a `Tick` every 1/16 bit
+  - this is why `SPEED` is a **multiple of 16**
+- FSM IDLE → START → DATA → STOP
+  - IDLE: wait for `Rx = 0`, the falling edge of the start bit
+  - START: wait **8** ticks → **middle** of the start bit
+  - DATA: every **16** ticks → middle of each data bit, `Shift`
+  - STOP: 16 ticks, then `Done`
+- Sampling in the middle: the most tolerance to clock mismatch
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The receiver has a harder job, because it does not know when a frame
+starts. It **oversamples** the line: it looks at it 16 times per bit period.
+`uartrx` reuses `baudgen` with `Limit >> 4`, so it gets a tick every
+sixteenth of a bit. This is why the driver keeps `SPEED` a multiple of 16:
+the shift divides it exactly.
+
+The FSM of the receiver has the same four states as the transmitter, with a
+different meaning. In IDLE, the baud generator is held cleared, and the FSM
+waits for the line to go low, the falling edge of a start bit. In START it
+counts eight ticks, which brings it to the middle of the start bit. From
+there, every 16 ticks fall in the middle of the next bit, so in DATA the FSM
+samples the line every 16 ticks and shifts the bit into the serial-in
+register `shiftin`, eight times. STOP waits through the stop bit and pulses
+`Done`, and the byte is ready on `Data`. Sampling in the middle of every bit
+gives the most tolerance against a difference between the clocks of the two
+sides. Holding the baud generator cleared in IDLE aligns its ticks with the
+start bit, without a separate synchronization step.
+:::
+
+### Buffers between the bus and the line
+
+```systemverilog
+module interface_circuit #(parameter DATA_WIDTH = 8) (
+    input  logic                  clock, reset,
+    input  logic [DATA_WIDTH-1:0] r_input,
+    input  logic                  write_req,   // fill the buffer
+    input  logic                  read_req,    // empty the buffer
+    output logic                  rx_empty,
+    output logic [DATA_WIDTH-1:0] r_out);
+
+    flopenr #(DATA_WIDTH) one_word_buffer(.clk(clock), .reset(reset),
+        .en(write_req), .D(r_input), .Q(r_out));
+
+    logic counter;   // 1: the buffer holds a word
+    always_ff @(posedge clock)
+        if (reset)          counter <= 0;
+        else if (write_req) counter <= 1;
+        else if (read_req)  counter <= 0;
+
+    assign rx_empty = counter == 0;
+endmodule
+```
+
+::: {.content-visible when-format="revealjs"}
+- **One-word buffer** + **full flag**, from the FPRO UART
+- `write_req`: store the word, flag = 1
+- `read_req`: flag = 0, the word is consumed
+- `rx_empty`: the status that software polls
+- Used **twice**:
+  - **TX buffer**: filled by the bus, emptied by `TxDone`
+  - **RX buffer**: filled by `RxDone`, emptied by the bus
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The buffer is the `interface_circuit` from the FPRO UART of earlier years: a
+register that holds one word, and a flag that says whether the word is
+there. A write request stores the word and sets the flag, and a read request
+clears it. The output `rx_empty` is the inverted flag. If both requests come
+in the same cycle, the write wins, so a new word is never lost.
+
+The UART uses two copies of it, one in each direction. The TX buffer is
+filled by the bus and emptied by the transmitter when it finishes a frame.
+The RX buffer is filled by the receiver when a frame arrives and emptied by
+the bus when the software reads the byte. In both cases the flag is exactly
+what the software needs to know: is there room for the next byte, and is
+there a byte to read.
+
+A buffer of one word is the smallest possible FIFO. If the software does not
+read a received byte before the next one arrives, the new byte overwrites
+it. A deeper FIFO, built from a small RAM, would tolerate longer pauses, and
+it is a natural extension of the design.
+:::
+
+### Register map of the UART
+
+::: {.content-visible when-format="revealjs"}
+| Offset | Name | Access | Function |
+|---|---|---|---|
+| `0x00` | `CONF` | RW | reserved, read back, no effect yet |
+| `0x04` | `SPEED` | RW | clock cycles per bit (`Limit`) |
+| `0x08` | `TX` | RW | write: send the byte in bits 7:0 |
+| `0x0C` | `RX` | RO | read: the received byte, **pops** the buffer |
+| `0x10` | `STATUS` | RO | bit 1: RX data available, bit 0: TX empty |
+
+- `RX` read has a **side effect**: a second read gets an empty buffer
+:::
+
+::: {.content-visible unless-format="revealjs"}
+| Offset | Name | Access | Function |
+|---|---|---|---|
+| `0x00` | `CONF` | read/write | reserved: stored and read back, no effect in this version |
+| `0x04` | `SPEED` | read/write | bit period in clock cycles, the `Limit` of both directions |
+| `0x08` | `TX` | read/write | a write sends the byte in bits 7:0, a read returns the last byte written |
+| `0x0C` | `RX` | read-only | the received byte. A read removes it from the buffer |
+| `0x10` | `STATUS` | read-only | bit 1: a received byte is available, bit 0: the transmitter is free |
+
+Two registers have side effects. A write of `TX` does not only store a
+value, it starts a transmission. A read of `RX` does not only return a
+value, it empties the buffer, so a second read returns the same byte with
+the flag cleared. Side effects on reads are common in peripherals, and they
+are the reason why the driver must read such a register exactly once, and
+why `volatile` matters.
+:::
+
+### Inside the UART
+
+![The UART peripheral. A write of `TX` loads the TX buffer, and one cycle later `TxStartQ` starts the transmitter, which empties the buffer with `TxDone` at the end of the frame. The receiver loads the RX buffer, and a read of `RX` empties it. `SPEED` sets the bit period of both directions, and `STATUS` reports the two buffer flags. The OBI slave interface is the same as in the GPIO and is not shown.](../images/blocks/uart-slave.svg){#fig-uart-slave}
+
+### Wrapping the serial engine
+
+```systemverilog
+  assign WrConf  = Accept & ObiWe & (ObiAddr[6:2] == CONF);
+  assign WrSpeed = Accept & ObiWe & (ObiAddr[6:2] == SPEED);
+  assign WrTx    = Accept & ObiWe & (ObiAddr[6:2] == TXREG);
+
+  // TX buffer: loaded by a write, emptied when the transmitter is done
+  interface_circuit #(.DATA_WIDTH(32)) txbuf(
+    .clock(clk), .reset(reset), .r_input(ObiWdata),
+    .write_req(WrTx), .read_req(TxDone),
+    .rx_empty(TxEmpty), .r_out(TxData));
+
+  // RX buffer: loaded by the receiver, emptied by a read of RX
+  interface_circuit #(.DATA_WIDTH(32)) rxbuf(
+    .clock(clk), .reset(reset), .r_input({24'b0, RxByte}),
+    .write_req(RxDone), .read_req(RdRx),
+    .rx_empty(RxEmpty), .r_out(RxData));
+
+  assign Status = {30'b0, ~RxEmpty, TxEmpty};
+```
+
+::: {.content-visible when-format="revealjs"}
+- Write decoder: same pattern, `WrTx` **fills** the TX buffer
+- `TxDone` (end of stop bit) **empties** it → `TxEmpty`
+- `RxDone` **fills** the RX buffer, `RdRx` empties it
+- `STATUS`: the two flags, `~RxEmpty` = data available
+- The bus side never waits for the line: **1-cycle** accesses
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The write decoder has the familiar form. `WrConf` and `WrSpeed` load plain
+registers, and `WrTx` fills the TX buffer with the write data. The
+transmitter's `Done`, called `TxDone` here, empties the buffer at the end of
+the stop bit, so `TxEmpty` returns to one only when the line is free again.
+In the other direction, the receiver's `Done` fills the RX buffer with the
+received byte, and `RdRx`, the read of `RX`, empties it. `STATUS` collects
+the two flags. Bit 1 is the inverted `RxEmpty`, so that a one means "data
+available" in both bits of the register: the transmitter is free, a byte is
+there.
+
+The bus side of the UART still takes one cycle per access. It never waits
+for the serial line. The waiting is moved to the software, which reads
+`STATUS` before it writes `TX` or reads `RX`.
+:::
+
+### Buffers, transmitter, and receiver
+
+![How the buffers connect the bus to the serial engine. Each buffer is a data register and a flag, and sits on the boundary between the fast bus side and the slow serial side. The TX buffer is filled by a write of `TX` and emptied by `TxDone` from the transmitter. The RX buffer is filled by `RxDone` from the receiver and emptied by a read of `RX`. Each flag goes to one bit of `STATUS`.](../images/blocks/uart-buffers.svg){#fig-uart-buffers}
+
+::: {.content-visible when-format="revealjs"}
+### Buffers, transmitter, and receiver
+
+- Each buffer: **data register** + **flag** (1 = full)
+  - **producer** fills it: `write_req` loads the data, sets the flag
+  - **consumer** empties it: `read_req` clears the flag
+  - flag → **`STATUS`**: software sees the state
+- **TX buffer**: producer = **bus**, consumer = **transmitter**
+  - `WrTx` → fill, `TxData[7:0]` → `uarttx.Data`
+  - `TxStartQ` → `uarttx.Start`, `TxDone` → empty
+- **RX buffer**: producer = **receiver**, consumer = **bus**
+  - `RxByte` → data, `RxDone` → fill
+  - `RxData` → read mux, `RdRx` → empty
+- Buffers sit **on the boundary**: bus side 1 cycle, serial side ~26 000 cycles
+:::
+
+::: {.content-visible unless-format="revealjs"}
+@fig-uart-buffers isolates the two buffers and the signals that connect them.
+Both are copies of the same `interface_circuit`, and each one has two
+parts: a data register, which holds the word, and a flag, which says
+whether the word is still waiting to be used. Every buffer has a
+**producer**, which fills it, and a **consumer**, which empties it. The
+producer drives `write_req`, which loads the data register and sets the
+flag in the same cycle. The consumer drives `read_req`, which clears the
+flag. The data register is not cleared, because nobody needs it cleared:
+the flag alone says whether its content is new. The flag of each buffer is
+also wired to one bit of `STATUS`, so the software can see whether it may
+act.
+
+In the **TX buffer**, the producer is the bus and the consumer is the
+transmitter. A write of `TX` raises `WrTx`, which loads `ObiWdata` into the
+data register and sets the flag. The low byte of the data register,
+`TxData[7:0]`, is wired permanently to the `Data` input of `uarttx`. One
+cycle after the write, `TxStartQ` pulses on the `Start` input, the
+transmitter's FSM leaves IDLE and loads its shift register from `TxData`.
+At the end of the stop bit, the transmitter pulses `Done`, wired as
+`TxDone` to `read_req`, and the flag is cleared. `TxEmpty`, the inverted
+flag, is bit 0 of `STATUS`.
+
+In the **RX buffer**, the roles are swapped. The producer is the receiver
+and the consumer is the bus. When `uartrx` has sampled the stop bit, it
+pulses `Done`, wired as `RxDone` to `write_req`, and the received byte on
+its `Data` output, `RxByte`, is loaded into the data register. The flag is
+set, and bit 1 of `STATUS`, `~RxEmpty`, shows it as data available. The
+data register feeds the read mux as `RxData`, and a read of `RX` raises
+`RdRx`, which clears the flag.
+
+The two buffers sit exactly on the boundary between the two speeds of the
+UART. On their bus side, every access takes one cycle. On their serial side,
+a frame takes about 26 000 cycles. The flag is what lets the two sides
+cooperate without waiting for each other: each side looks at it, and acts
+only when the flag says that it may.
+:::
+
+### The TX buffer at work
+
+![The TX buffer at work. The write of `TX` in cycle 1 loads `0x41` and clears `TxEmpty`. `TxStartQ` starts the transmitter in cycle 2, which becomes busy and sends the frame. At the end of the stop bit `TxDone` pulses, and `TxEmpty` returns to one. The break in the time axis hides most of the frame.](../images/waves/uart_tx_buffer.svg){#fig-uart-tx-buffer}
+
+### The RX buffer at work
+
+![The RX buffer at work. `RxDone` at the end of a frame loads `0x41` into the buffer and sets the data-available flag. The software reads `RX` in cycle 6. In the response phase, cycle 7, the byte is returned on `ObiRdata` and `RdRx` clears the flag at the same time.](../images/waves/uart_rx_buffer.svg){#fig-uart-rx-buffer}
+
+::: {.content-visible when-format="revealjs"}
+### The buffers at work
+
+- **TX** (@fig-uart-tx-buffer)
+  - cycle 1: `WrTx`, buffer = `0x41`, `TxEmpty` → 0 at the edge
+  - cycle 2: `TxStartQ`, `uarttx` loads `TxData`, then `Busy`
+  - end of stop bit: `TxDone` → `TxEmpty` = 1, next byte allowed
+- **RX** (@fig-uart-rx-buffer)
+  - end of frame: `RxDone` → buffer = `0x41`, data available
+  - software polls `STATUS[1]`, then reads `RX`
+  - response phase: data on `ObiRdata` **and** `RdRx` clears the flag
+- TX flag clears at the **end** of the frame, not at the start
+  - only **one** byte in flight, no queueing behind the shift register
+  - clear on `Start` instead: next byte waits while the current one shifts out
+- RX: a byte not read before the next `RxDone` is **overwritten**
+:::
+
+::: {.content-visible unless-format="revealjs"}
+@fig-uart-tx-buffer follows one byte through the TX buffer. In cycle 1 the
+write of `TX` is accepted, and at the end of the cycle the data register
+holds `0x41` and `TxEmpty` drops. In cycle 2, `TxStartQ` reaches the
+transmitter, which loads its shift register from `TxData` and becomes busy.
+From then on the frame runs on its own, for thousands of cycles, while the
+bus is free for other accesses. At the end of the stop bit, `TxDone` pulses,
+and `TxEmpty` returns to one. Only now does `uart_putc` see bit 0 of
+`STATUS` set, and only now does it write the next byte.
+
+@fig-uart-rx-buffer shows the other direction. At the end of a frame,
+`RxDone` loads the received byte into the RX buffer and sets the
+data-available bit. The software, polling `STATUS`, sees the bit and reads
+`RX`. The read is accepted in cycle 6, and in its response phase, cycle 7,
+the read mux returns `0x41` while `RdRx` clears the flag in the same cycle.
+This is the pop in the response phase that we describe in detail below.
+
+Two consequences of this wiring are worth noting. First, the TX flag is
+cleared at the end of the frame, not at its start. The shift register of the
+transmitter already holds its own copy of the byte from cycle 2 on, so the
+buffer could accept the next byte while the current one is shifted out.
+Clearing the flag with `Start` instead of `TxDone` would do exactly that,
+and the transmitter could send frames back to back without a gap. HIPV keeps
+the simpler behaviour: one byte in flight at a time. Second, the RX buffer
+does not check its flag when it is filled. If the software does not read a
+byte before the next frame ends, `RxDone` overwrites it, and nothing reports
+the loss. A real UART has an *overrun* bit in its status register for this
+case, which is another small extension of the design.
+:::
+
+### Reading RX: the pop in the response phase
+
+```systemverilog
+  // Reading RX pops the buffer. The pop is done in the response phase,
+  // together with the data being returned, so a byte arriving in the
+  // address-phase cycle cannot replace the byte being read.
+  assign RdRx = ObiRvalid & ~WeQ & (AddrQ == RXREG);
+```
+
+::: {.content-visible when-format="revealjs"}
+- Read mux returns `RxData` in the **response** phase
+- Pop must happen in the **same** cycle as the data is returned
+- Pop in the address phase instead:
+  - a byte arriving **in that cycle** refills the buffer
+  - response phase returns the **new** byte, the old one is lost
+  - and the flag is set again: the new byte is read **twice**
+- Rule: a read side effect goes with the **data**, not with the request
+:::
+
+::: {.content-visible unless-format="revealjs"}
+A read side effect raises a question of timing. The read mux returns
+`RxData` in the response phase, so the pop must happen in that cycle too,
+and `RdRx` is formed from the response signals and the captured index, not
+from the live bus. Consider what would go wrong if the pop happened in the
+address phase. The flag would be cleared at the end of the address phase.
+If the receiver finished a byte in the same cycle, the write request would
+win, the buffer would be refilled, and the response phase would return the
+new byte. The old byte would be lost, and the new one would still be marked
+as available and read a second time. Popping in the response phase ties the
+side effect to the data that is actually returned. The general rule is
+worth remembering: a side effect of a read belongs to the cycle in which the
+data leaves the slave.
+:::
+
+### Starting the transmitter one cycle late
+
+```systemverilog
+  // tx_start is delayed by one cycle: the TX buffer and the FSM's data
+  // latch both fire on the write edge
+  flopenr #(1) txstartreg(.clk(clk), .reset(reset), .en(1'b1),
+                          .D(WrTx), .Q(TxStartQ));
+
+  uart_system uart_inst(
+    .clock(clk), .reset(reset), .limit(Speed),
+    .tx_start(TxStartQ), .rx_start(1'b1),
+    .data_in(TxData[7:0]), .tx(Tx), .tx_done(TxDone),
+    .rx(Rx), .data_out(RxByte), .rx_done(RxDone));
+```
+
+![Why `tx_start` is delayed. The write of `0xA3` fills the TX buffer at the edge that ends cycle 1. If the transmitter were started by `WrTx` in the same cycle, its `Load` would capture `TxData` at that same edge, before the buffer has changed, and it would send the old value `0x00`. Started one cycle later by `TxStartQ`, it loads the new value.](../images/waves/uart_txstart.svg){#fig-uart-txstart}
+
+::: {.content-visible when-format="revealjs"}
+### Starting the transmitter one cycle late
+
+- First version: `tx_start = WrTx`
+  - **same edge**: buffer takes `0xA3`, FSM loads `TxData`
+  - FSM sees the **old** buffer value
+  - every byte sent **one write late**, first frame `0x00`
+- Found by the unit testbench: frames `[0x00, 0xA3]` instead of `[0xA3, 0x5C]`
+- Fix: `TxStartQ`, one flop later → FSM loads the **new** value
+- Lesson: two registers on the **same edge** cannot pass data to each other
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The last detail of the UART is a bug that the testbench found, and it is
+instructive. In the first version, the transmitter's `Start` was driven
+directly by `WrTx`. At the end of the write cycle, two things happen on the
+same clock edge: the TX buffer stores the new byte, and the FSM, seeing
+`Start`, loads its shift register from `TxData`. But at that edge, `TxData`
+is still the old content of the buffer. The new value appears only after the
+edge. The transmitter therefore sent the previous byte every time, and the
+first frame after reset was `0x00`. The unit testbench of the UART wrote
+`0xA3` and `0x5C` and received `0x00` and `0xA3`.
+
+The fix is one flip-flop. `txstartreg` delays `WrTx` by one cycle, so the
+FSM starts when the buffer already holds the new byte
+(@fig-uart-txstart). The general lesson is that two registers clocked by the
+same edge cannot pass a value to each other within that edge. If a value is
+written into one register, any logic that wants the new value must wait for
+the next cycle.
+:::
+
+### UART driver
+
+```c
+void uart_init(uint32_t baud)
+{
+    /* SPEED is the number of core clocks per bit. The receiver
+     * oversamples by 16, so keep the divider a multiple of 16. */
+    uint32_t div = CPU_HZ / baud;
+    if (div < 16u) div = 16u;
+    UART_SPEED = div & ~15u;
+    UART_CONF  = 0;
+}
+
+void uart_putc(char c)
+{
+    while (!(UART_STATUS & UART_STATUS_TX_EMPTY))
+        ;                       /* wait for the transmit buffer */
+    UART_TX = (uint8_t)c;
+}
+
+char uart_getc(void)
+{
+    while (!(UART_STATUS & UART_STATUS_RX_AVAIL))
+        ;                       /* wait for a received byte */
+    return (char)(UART_RX & 0xFFu);
+}
+```
+
+::: {.content-visible when-format="revealjs"}
+- `uart_init`: `SPEED = CPU_HZ / baud`, rounded down to a multiple of 16
+- `uart_putc`: **poll** `STATUS[0]`, then write `TX`
+- `uart_getc`: **poll** `STATUS[1]`, then read `RX` **once**
+- `CPU_HZ` must match the real clock (50 MHz)
+  - garbled text at exactly 2× baud: `CPU_HZ` is half the real clock
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The driver turns the register map into three functions. `uart_init`
+computes the bit period from the clock frequency `CPU_HZ` and the baud
+rate, rounds it down to a multiple of 16 for the receiver, and writes
+`SPEED`. `uart_putc` polls the TX-empty bit of `STATUS` until the previous
+frame has finished, then writes the byte to `TX`. `uart_getc` polls the
+data-available bit, then reads `RX` exactly once, because the read empties
+the buffer. With these three functions, `uart_puts` and the small number
+printing routines of the BSP are plain C.
+
+`CPU_HZ` must match the clock at which the SoC really runs, 50 MHz on the
+board. If it does not, every character is garbled. A terminal that shows
+readable text at exactly twice the configured baud rate is the typical sign
+that `CPU_HZ` is half the real clock.
+:::
+
+### Who waits: the bus or the software?
+
+::: {.content-visible when-format="revealjs"}
+- **FPRO UART** (earlier years): `gnt = 0` while the TX buffer is full
+  - `sw` to `TX` **stalls the core** until the line is free
+  - no status polling, but the core is frozen for up to a frame
+  - and **every** master waiting for that slave too
+- **HIPV UART**: always `gnt = 1`, software polls `STATUS`
+  - the bus is **never** blocked
+  - the program can do other work between polls
+- Both are legal OBI: `gnt` is the slave's ready signal
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The FPRO UART of earlier years solved the same problem differently. It held
+`gnt` low for a write to `TX` while the TX buffer was full. A store to `TX`
+then simply waited in the address phase until the line was free, and the
+software needed no status register at all. This is perfectly legal OBI,
+because `gnt` is exactly the slave's way to say that it is not ready. But
+it has a price: while the store waits, the LSU waits, and the whole pipeline
+is frozen for up to a full frame, half a millisecond. Any other master that
+wanted the same slave would wait as well.
+
+The HIPV UART always grants and moves the waiting to the software. The bus
+is never blocked, and a program can do useful work between two polls of
+`STATUS`. The cost is a few instructions in the driver. Once the core has
+interrupts, the UART can raise one when a buffer becomes ready, and the
+polling disappears too.
+:::
+
+## Putting a slave into the SoC
+
+### Instantiation in `hipv_soc`
+
+```systemverilog
+  gpio #(.NUM_IN(GPIO_WIDTH), .NUM_OUT(GPIO_WIDTH)) gpio(
+    .clk(clk), .reset(reset),
+    .ObiReq(SReq[SLAVE_GPIO]), .ObiGnt(SGnt[SLAVE_GPIO]),
+    .ObiAddr(SAddr[SLAVE_GPIO*32 +: 32]), .ObiWe(SWe[SLAVE_GPIO]),
+    .ObiBe(SBe[SLAVE_GPIO*4 +: 4]), .ObiWdata(SWdata[SLAVE_GPIO*32 +: 32]),
+    .ObiRvalid(SRvalid[SLAVE_GPIO]), .ObiRdata(SRdata[SLAVE_GPIO*32 +: 32]),
+    .GpioIn(GpioIn), .GpioOut(GpioOut));
+```
+
+::: {.content-visible when-format="revealjs"}
+- Slave port connected to **slot** `SLAVE_GPIO` of the flattened crossbar ports
+- `[SLAVE_GPIO*32 +: 32]`: same indexed part select as for the masters
+- The **index** chooses the slot, the **address map** chooses the region
+- `uart` and `timer`: the same eight lines, other index
+:::
+
+::: {.content-visible unless-format="revealjs"}
+In the SoC top level, every slave is connected to its slot of the
+flattened slave ports of the crossbar. The slot is the index from
+`hipv_soc_pkg`, here `SLAVE_GPIO`, and the indexed part selects
+`[SLAVE_GPIO*32 +: 32]` pick its slice of the wide vectors, exactly as for
+the masters in the previous chapter. The instances of the UART and the
+timer differ only in the index and in the custom-side ports. The index
+says which slot of the crossbar the slave occupies. Which addresses reach
+that slot is decided separately, by the address map and the decoder.
+:::
+
+### Adding a new slave
+
+::: {.content-visible when-format="revealjs"}
+| Step | File | Change |
+|---|---|---|
+| 1 | `config/hipv_soc_pkg.sv` | index, `NUM_SLAVES`, base and size |
+| 2 | `rtl/interconnect/obi_decoder.sv` | one `SlaveSel` line |
+| 3 | `rtl/periph/<name>.sv` | the slave, from the GPIO pattern |
+| 4 | `rtl/top/hipv_soc.sv` | the instance, at its slot |
+| 5 | `sw/bsp/hipv.h` | the register map for software |
+
+- Region: **power-of-two** size, **naturally aligned**, no overlap
+- `obi_xbar`: **no change**, it grows with `NUM_SLAVES`
+:::
+
+::: {.content-visible unless-format="revealjs"}
+With three examples behind us, adding a fourth slave is routine. The
+repository describes the procedure in `docs/ADDING_A_SLAVE.md`, with a PWM
+generator as the running example:
+
+| Step | File | Change |
+|---|---|---|
+| 1 | `config/hipv_soc_pkg.sv` | a new slave index, `NUM_SLAVES` increased, base and size of the region |
+| 2 | `rtl/interconnect/obi_decoder.sv` | one `SlaveSel` line that compares the upper address bits |
+| 3 | `rtl/periph/<name>.sv` | the slave itself, built on the pattern of the GPIO |
+| 4 | `rtl/top/hipv_soc.sv` | the instance, connected to its slot |
+| 5 | `sw/bsp/hipv.h` | the register map, for the software |
+
+The region must have a power-of-two size and be naturally aligned, so that
+the decoder can recognize it with one comparison of the upper address bits,
+and it must not overlap an existing region. The crossbar itself needs no
+change. Its arbiters, multiplexers, and response routing are generated per
+slave, and their number follows `NUM_SLAVES` from the package.
+:::
+
+### Common mistakes
+
+::: {.content-visible when-format="revealjs"}
+| Symptom | Cause |
+|---|---|
+| First store to the slave **hangs** the core | no `ObiRvalid` for writes |
+| Reads return the **wrong register** | read mux uses live `ObiAddr`, not `AddrQ` |
+| Slave works alone, **fails** behind the crossbar | assumes back-to-back accesses, or answers twice |
+| Slave **unreachable**, reads give zero | `NUM_SLAVES` raised, `SlaveSel` line missing |
+| A read value appears **twice** | read side effect in the address phase |
+:::
+
+::: {.content-visible unless-format="revealjs"}
+Most bugs in a new slave fall into a few classes:
+
+| Symptom | Cause |
+|---|---|
+| The first store to the slave hangs the core | the slave never asserts `ObiRvalid` for writes |
+| Reads return the wrong register | the read mux uses the live `ObiAddr` instead of the captured `AddrQ` |
+| The slave works alone but fails behind the crossbar | it assumes back-to-back accesses, or gives more than one response per request |
+| The slave is unreachable and reads return zero | `NUM_SLAVES` was raised, but the `SlaveSel` line was not added, so the region decodes as unmapped |
+| A read of a FIFO-like register returns a value twice or loses one | the read side effect happens in the address phase instead of the response phase |
+
+Each line of this table is one of the rules of the contract, broken. A unit
+testbench that checks one response per access, a write followed by a read
+of every register, and the behaviour of every side effect catches all of
+them before the slave meets the crossbar.
+:::
+
+## Summary
+
+::: {.content-visible when-format="revealjs"}
+- **Contract**: one response per accepted request, writes too, capture
+  the address, `gnt` independent of `req`
+- **Four parts**: custom logic, register map, OBI slave interface, driver
+- **OBI slave interface**: `gnt = 1`, `rvalid` = `Accept` delayed,
+  write in the address phase, read in the response phase
+- **GPIO**: two registers, the base pattern
+- **Timer**: five registers, 64-bit counter, `Overflow` level,
+  tear-free 64-bit read in software
+- **UART**: one-word buffers, `STATUS`, pop in the response phase,
+  `tx_start` one cycle late, software polls
+- New slave: package, decoder line, module, instance, header
+:::
+
+::: {.content-visible unless-format="revealjs"}
+A slave of the HIPV SoC has a short contract with the crossbar. It gives
+exactly one response for every accepted request, writes included, it
+captures what it needs from the address phase, and its grant does not
+depend on the request. Our peripherals meet the contract with the same
+small OBI slave interface: a constant grant, a response that is the accepted
+request delayed by one flip-flop, writes decoded in the address phase, and
+reads selected in the response phase from the captured register index.
+
+We built three peripherals on this interface, each one adding one idea. The
+GPIO showed the pattern with two registers and no custom logic. The timer
+added real custom logic, read-only registers, and a counter wider than a bus
+word, which the driver reads without tearing. The UART added a serial engine
+that is thousands of times slower than the bus. One-word buffers and a status
+register decouple the two, a read side effect is tied to the response
+phase, and a one-cycle delay lets the transmitter see the byte that was just
+written. In every case, the driver is a few lines of C on top of `volatile`
+register accesses.
+
+In the next chapter we turn to the remaining slave behind the crossbar, the
+memory, and to the memory resources of the FPGA on which it is built.
+:::

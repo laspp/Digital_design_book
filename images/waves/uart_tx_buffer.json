@@ -1,0 +1,19 @@
+{
+ "signal": [
+  { "name": "clk",      "wave": "p.....|...." },
+  [ "bus side",
+   { "name": "WrTx",     "wave": "010...|...." },
+   { "name": "TxData",   "wave": "==....|....", "data": ["old", "0x41"] },
+   { "name": "TxEmpty",  "wave": "1.0...|.1.." }
+  ],
+  {},
+  [ "uarttx",
+   { "name": "TxStartQ", "wave": "0.10..|...." },
+   { "name": "Busy",     "wave": "0..1..|.0.." },
+   { "name": "Tx",       "wave": "1...0=|1...", "data": ["D0 ... D7"] },
+   { "name": "TxDone",   "wave": "0.....|10.." }
+  ]
+ ],
+ "head": { "text": "TX buffer: filled by a write of TX, emptied by TxDone at the end of the frame", "tick": 0 },
+ "config": { "hscale": 2 }
+}

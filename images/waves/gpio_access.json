@@ -1,0 +1,26 @@
+{
+ "signal": [
+  { "name": "clk",       "wave": "p......." },
+  [ "address phase",
+   { "name": "ObiReq",    "wave": "010.10.." },
+   { "name": "ObiGnt",    "wave": "1......." },
+   { "name": "ObiAddr",   "wave": "x=x.=x..", "data": ["GPO", "GPI"] },
+   { "name": "ObiWe",     "wave": "x1x.0x.." },
+   { "name": "ObiWdata",  "wave": "x=x.....", "data": ["0x0F"] }
+  ],
+  {},
+  [ "captured",
+   { "name": "WeQ",       "wave": "x.1..0..", "data": [] },
+   { "name": "AddrQ",     "wave": "x.=..=..", "data": ["GPO", "GPI"] }
+  ],
+  {},
+  [ "response",
+   { "name": "ObiRvalid", "wave": "0.10.10." },
+   { "name": "ObiRdata",  "wave": "0....=0.", "data": ["GpioInQ"] }
+  ],
+  {},
+  { "name": "GpioOut",   "wave": "=.=.....", "data": ["0x00", "0x0F"] }
+ ],
+ "head": { "text": "A write of GPO and a read of GPI", "tick": 0 },
+ "config": { "hscale": 2 }
+}

@@ -1,0 +1,73 @@
+{
+ "signal": [
+  {
+   "name": "clk",
+   "wave": "p.........."
+  },
+  [
+   "A",
+   {
+    "name": "req",
+    "wave": "01...0....."
+   },
+   {
+    "name": "gnt",
+    "wave": "0.1..0....."
+   },
+   {
+    "name": "AP",
+    "node": ".A.BCD"
+   }
+  ],
+  {},
+  [
+   "R",
+   {
+    "name": "rvalid",
+    "wave": "0....1...0."
+   },
+   {
+    "name": "rready",
+    "wave": "1.....01..."
+   },
+   {
+    "name": "RP",
+    "node": "...E..F"
+   },
+   {
+    "name": "RP",
+    "node": "....G...H"
+   },
+   {
+    "name": "RP",
+    "node": ".....I...J"
+   }
+  ],
+  {},
+  {
+   "name": "outstanding",
+   "wave": "=..====.==.",
+   "data": [
+    "0",
+    "1",
+    "2",
+    "3",
+    "2",
+    "1",
+    "0"
+   ]
+  }
+ ],
+ "edge": [
+  "A<->B AP0",
+  "B<->C AP1",
+  "C<->D AP2",
+  "E<->F RP0",
+  "G<->H RP1",
+  "I<->J RP2"
+ ],
+ "head": {
+  "text": "Counting outstanding transactions",
+  "tick": 0
+ }
+}

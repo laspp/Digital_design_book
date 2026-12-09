@@ -1,0 +1,17 @@
+{
+ "signal": [
+  { "name": "clk",       "wave": "p.........." },
+  { "name": "access",    "wave": "x=x.=x.=x..", "data": ["lw", "sw", "sb"] },
+  { "name": "ObiReq",    "wave": "010.10.10.." },
+  { "name": "ObiWe",     "wave": "x0x.1x.1x.." },
+  { "name": "ObiBe",     "wave": "x=x.=x.=x..", "data": ["1111", "1111", "0001"] },
+  { "name": "ObiGnt",    "wave": "1.01.01.0.1" },
+  {},
+  { "name": "State",     "wave": "=.==.==.===",
+    "data": ["IDLE", "RESP", "IDLE", "RESP", "IDLE", "RMW", "RESP", "IDLE"] },
+  { "name": "RamWe",     "wave": "0...10..10." },
+  { "name": "ObiRvalid", "wave": "0.10.10..10" }
+ ],
+ "head": { "text": "obi_ram_port: a load, a word store, and a byte store", "tick": 0 },
+ "config": { "hscale": 2 }
+}

@@ -1,0 +1,23 @@
+{
+ "signal": [
+  { "name": "clk",        "wave": "p.|........" },
+  [ "uartrx",
+   { "name": "Rx",         "wave": "=.|1.......", "data": ["frame"] },
+   { "name": "RxDone",     "wave": "0.|10......" }
+  ],
+  {},
+  [ "RX buffer",
+   { "name": "RxData",     "wave": "x.|.=......", "data": ["0x41"] },
+   { "name": "~RxEmpty",   "wave": "0.|.1...0.." }
+  ],
+  {},
+  [ "bus side",
+   { "name": "ObiReq (RX)", "wave": "0.|...10..." },
+   { "name": "ObiRvalid",  "wave": "0.|....10.." },
+   { "name": "RdRx",       "wave": "0.|....10.." },
+   { "name": "ObiRdata",   "wave": "0.|....=0..", "data": ["0x41"] }
+  ]
+ ],
+ "head": { "text": "RX buffer: filled by RxDone, emptied by the read of RX in its response phase", "tick": 0 },
+ "config": { "hscale": 2 }
+}

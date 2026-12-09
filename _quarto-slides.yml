@@ -13,3 +13,11 @@
 # It leaves the book config in _quarto.yml untouched.
 project:
   type: default
+
+# Drawing on slides during lectures (reveal.js chalkboard plugin):
+# C = draw on the slide, B = blank board, Del = clear slide, D = download.
+format:
+  revealjs:
+    chalkboard:
+      buttons: true
+      theme: whiteboard

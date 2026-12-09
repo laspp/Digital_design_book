@@ -1,10 +1,835 @@
 ---
-title: "Memory — Implementation in SystemVerilog"
+title: "Memory on FPGAs"
 format:
   revealjs:
-    slide-level: 2
+    slide-level: 3
+    scrollable: true
+    smaller: true
 ---
 
-# Memory {#sec-memory .unnumbered}
+# Memory on FPGAs {#sec-memory .unnumbered}
 
-*(placeholder — fill in with week 5 content)*
+## Goal for this week
+
+- Describe a RAM by its depth, width, ports, and read and write timing
+- Know the three kinds of storage in an FPGA: flip-flops, distributed RAM,
+  and block RAM, and when to use each
+- Write SystemVerilog that synthesis maps onto block RAM, and initialize it
+  from a file
+- Understand the memory of the HIPV SoC: one true dual-port RAM behind two
+  OBI slave ports, and the read-modify-write that implements byte stores
+
+## Describing a memory
+
+### What defines a RAM
+
+::: {.content-visible when-format="revealjs"}
+- **Depth**: number of words, `2**ADDR_WIDTH`
+- **Width**: bits per word, `DATA_WIDTH`
+- **Ports**: how many accesses per cycle
+  - each port: read, write, or both
+- **Timing**: synchronous or asynchronous **read**
+  - writes on FPGAs are always synchronous
+- **Read during write**: what a port returns when it writes the same address
+- HIPV memory: 16 384 words × 32 bits, 2 ports, synchronous read
+:::
+
+::: {.content-visible unless-format="revealjs"}
+A random-access memory (RAM) is an array of words, any of which can be read
+or written by giving its address. Four properties describe it. The
+**depth** is the number of words, `2**ADDR_WIDTH` for an address of
+`ADDR_WIDTH` bits. The **width** is the number of bits in each word. The
+**ports** say how many accesses the memory can perform in one cycle, and
+whether each port can read, write, or both. And the **timing** says when the
+read data appears. With an *asynchronous* read, the data follows the address
+combinationally, like the output of a multiplexer. With a *synchronous*
+read, the address is captured at a clock edge, and the data appears after
+it, one cycle later. Writes in an FPGA are always synchronous: the word
+changes at a clock edge.
+
+One more property is easy to overlook. When a port writes a word and reads
+the same address in the same cycle, what does it return: the old word, or
+the new one? This is the **read-during-write** behaviour, and we will see
+that it follows directly from how we write the SystemVerilog.
+
+The memory of the HIPV SoC, which we build at the end of this chapter, has
+16 384 words of 32 bits, 64 KiB in total, two independent ports, and a
+synchronous read.
+:::
+
+### A memory in SystemVerilog
+
+```systemverilog
+  logic [DATA_WIDTH-1:0] mem [0:2**ADDR_WIDTH-1];
+```
+
+::: {.content-visible when-format="revealjs"}
+- **Unpacked array** of packed vectors: `2**ADDR_WIDTH` words
+- Indexed with a **variable**: `mem[addr]`
+  - write: `mem[addr] <= din;` in `always_ff`
+  - read: `mem[addr]` in `always_ff` (synchronous) or `assign` (asynchronous)
+- Synthesis **recognizes** the pattern and picks the hardware
+  - this is called **inference**
+:::
+
+::: {.content-visible unless-format="revealjs"}
+In SystemVerilog, a memory is an unpacked array of packed vectors. The
+packed dimension on the left is the width of a word, and the unpacked
+dimension on the right is the depth. The array is indexed with a variable,
+the address. A write assigns to `mem[addr]` in an `always_ff` block, and a
+read uses `mem[addr]`, either in the same `always_ff` block, which makes it
+synchronous, or in a continuous assignment, which makes it asynchronous.
+
+We never instantiate a memory cell by hand. The synthesis tool recognizes
+these patterns and chooses the hardware that implements them. This is
+called **inference**. It keeps the description portable, because the same
+code runs in simulation and maps onto the memory of any FPGA, but it also
+means that the code must follow the pattern closely. A small change, such as
+a reset on the array, can make the tool give up on the dedicated memory and
+build it from flip-flops instead.
+:::
+
+## Storage in an FPGA
+
+### Three kinds of storage
+
+::: {.content-visible when-format="revealjs"}
+| | Flip-flops | Distributed RAM | Block RAM |
+|---|---|---|---|
+| Built from | CLB flip-flops | SLICEM LUTs | dedicated blocks |
+| Size of one unit | 1 bit | 64 × 1 bit per LUT6 | 36 Kb |
+| Read | any time, all bits | **asynchronous** | **synchronous** |
+| Ports | unlimited reads | 1 write, few reads | 2 |
+| Initialization | reset value | bitstream | bitstream |
+| xc7a100t | 126 800 FFs | up to 1 188 Kb | 135 × 36 Kb = 4 860 Kb |
+
+- Small and wide → flip-flops. Small and deep → distributed RAM.
+  Large → block RAM
+:::
+
+::: {.content-visible unless-format="revealjs"}
+An FPGA offers three kinds of storage, and we met all three when we studied
+the Series-7 fabric in the chapter on [FPGA fundamentals](03-fpga-basics.qmd).
+The table compares them for the Artix-7 `xc7a100t` on our Nexys A7 board:
+
+| | Flip-flops | Distributed RAM | Block RAM |
+|---|---|---|---|
+| Built from | the flip-flops of the CLBs | the LUTs of SLICEM slices | dedicated memory blocks |
+| Size of one unit | 1 bit | 64 × 1 bit per LUT6 | 36 Kb |
+| Read | at any time, all bits at once | asynchronous | synchronous |
+| Ports | any number of reads | one write, a few reads | two |
+| Initialization | the reset value | the bitstream | the bitstream |
+| In the `xc7a100t` | 126 800 | up to 1 188 Kb | 135 blocks, 4 860 Kb |
+
+**Flip-flops** are the most flexible storage. Every bit can be read at any
+time, all at once, so a register of flip-flops can feed as many readers as
+we like. But each one stores a single bit, so a memory of flip-flops grows
+expensive quickly, and its read multiplexer even more so.
+
+**Distributed RAM** reuses the LUTs of SLICEM slices. A LUT is a small
+memory of 64 bits that, in a SLICEL slice, holds a truth table fixed at
+configuration time. In a SLICEM slice, it can also be written while the
+design runs, so one LUT6 becomes a RAM of 64 words of one bit, with a
+synchronous write and an asynchronous read. Distributed RAM suits small,
+shallow memories that need a combinational read.
+
+**Block RAM** (BRAM) is dedicated memory, separate from the logic. Each block
+stores 36 Kb, has two independent ports, and reads synchronously. It is the
+only reasonable choice for memories of kilobytes and more.
+:::
+
+### Block RAM in detail
+
+::: {.content-visible when-format="revealjs"}
+- One **RAMB36**: 36 Kb, or two independent **RAMB18**
+- **Aspect ratio** chosen at implementation:
+  - 32K × 1, 16K × 2, 8K × 4, 4K × 9, 2K × 18, **1K × 36**, 512 × 72
+  - 32-bit words: **1024 words = 4 KiB** per RAMB36
+- **True dual-port**: two ports, each read **and** write, own address
+- **Synchronous** read: address at the edge, data after it
+  - optional **output register**: one more cycle, faster clock
+- **Write modes**: read-first, write-first, no-change
+- **Byte write enables** in the primitive
+- **Initial contents** from the bitstream
+:::
+
+::: {.content-visible unless-format="revealjs"}
+A block RAM of Series-7 devices, the RAMB36 primitive, stores 36 Kb. It can
+also be split into two independent 18 Kb halves. Its **aspect ratio** is
+chosen at implementation time: 32K words of 1 bit, 16K of 2 bits, and so on
+up to 1K words of 36 bits, or 512 words of 72 bits when both ports are
+combined into one wide read port. The widths of 9, 18, and 36 bits include
+one extra bit per byte, meant for parity. For our 32-bit words, one RAMB36
+holds 1024 words, 4 KiB.
+
+The two ports of a block RAM are fully independent. Each has its own
+address, data in, data out, and write enable, and each can read or write in
+every cycle. This is the **true dual-port** mode. The read is synchronous:
+the address is captured at a clock edge, and the data appears after it. An
+optional output register inside the block adds a second cycle of latency
+and lets the design run at a higher clock frequency. A **write mode**
+selects what the data output shows during a write: the old word
+(read-first), the new word (write-first), or the previous output unchanged
+(no-change). The primitive also has **byte write enables**, one per byte of
+the word, and its initial contents are part of the bitstream, so a memory
+starts with a program already in it.
+
+All of this is configuration of a fixed hardware block. Synthesis sets it
+from our SystemVerilog, if we write the memory in a form that the block can
+implement.
+:::
+
+### Which storage for which job?
+
+::: {.content-visible when-format="revealjs"}
+- **Register file** of HIPV: 32 × 32 bits, **two** asynchronous reads
+  - too small for BRAM, needs a combinational read
+  - candidate for **distributed RAM**, or flip-flops
+- **Pipeline registers**: wide, read every cycle → **flip-flops**
+- **Main memory** of HIPV: 64 KiB → **block RAM**, 16 × RAMB36
+- **Lookup table** of a few entries → logic (a `case`)
+- Rule: the **read timing** decides first, the **size** second
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The choice follows from the read timing first and the size second. The
+register file of the HIPV core is a good example. It has 32 words of
+32 bits, which is only 1 Kb, far less than a block RAM. More importantly,
+its two read ports are asynchronous: the Decode stage reads the operands in
+the same cycle in which it presents the register numbers. A block RAM cannot
+do this, so the register file is built from distributed RAM or from
+flip-flops. The pipeline registers are wide, but each holds only one word,
+read in every cycle, so they are flip-flops. A small lookup table, such as
+the decoder of a seven-segment display, is just combinational logic. And the
+64 KiB main memory of the SoC can only be block RAM: 16 RAMB36 blocks out of
+135.
+:::
+
+## Inferring block RAM
+
+### Single-port RAM
+
+```systemverilog
+module sync_single_port_RAM #(
+    parameter DATA_WIDTH = 8,
+    parameter ADDR_WIDTH = 8,
+    parameter INIT_FILE  = ""
+) (
+    input  logic                  clock,
+    input  logic [ADDR_WIDTH-1:0] addr_a,
+    input  logic [DATA_WIDTH-1:0] datain_a,
+    input  logic                  we_a,
+    output logic [DATA_WIDTH-1:0] dataout_a);
+
+    logic [DATA_WIDTH-1:0] mem [0:2**ADDR_WIDTH-1];
+    logic [DATA_WIDTH-1:0] data_a;
+
+    always_ff @(posedge clock) begin
+        if (we_a) mem[addr_a] <= datain_a;
+        data_a <= mem[addr_a];
+    end
+
+    assign dataout_a = data_a;
+endmodule
+```
+
+::: {.content-visible when-format="revealjs"}
+- One port: **one** address for read and write
+- Write: `if (we_a) mem[addr_a] <= datain_a;`
+- Read: `data_a <= mem[addr_a];` in the **same** `always_ff`
+  - the read is **registered**: synchronous, as in BRAM
+- **No reset** on `mem`: a BRAM cannot clear itself in one cycle
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The single-port RAM is the simplest template. It has one address, used both
+for reading and for writing. The write is the familiar conditional
+assignment in an `always_ff` block. The read assigns `mem[addr_a]` to the
+register `data_a` in the same block, so the read data is registered, which
+is exactly the synchronous read of a block RAM. The output simply forwards
+this register.
+
+There is no reset on the array. A block RAM cannot set thousands of words to
+zero in one cycle, so a description that resets `mem` cannot be implemented
+as a block RAM, and the tool builds it from flip-flops instead, if it fits
+at all. The initial contents come from the bitstream, as we will see below.
+:::
+
+### Read during write
+
+![Synchronous read of a single port, read-first. In cycle 1 the port writes `0x55` to `A0` and reads the same address. `dataout_a` shows the old word `0x11` in cycle 2, and the new word `0x55` appears only with the next read of `A0`.](../images/waves/bram_read_first.svg){#fig-bram-read-first}
+
+::: {.content-visible when-format="revealjs"}
+### Read during write
+
+- Write and read of the **same address** in one cycle
+- Both are **nonblocking** in one `always_ff`
+  - `mem[addr_a] <= datain_a;` and `data_a <= mem[addr_a];`
+  - the read sees the value **before** the edge
+- Result: **read-first**, the old word
+- Write-first: `if (we_a) data_a <= datain_a; else data_a <= mem[addr_a];`
+- The code **chooses** the BRAM write mode
+:::
+
+::: {.content-visible unless-format="revealjs"}
+What does the port return when it writes and reads the same address? Both
+assignments in the template are nonblocking, so the right-hand side of the
+read, `mem[addr_a]`, is evaluated before the write takes effect. The read
+returns the old word (@fig-bram-read-first). This behaviour is called
+**read-first**, and it is the write mode that synthesis selects for this
+template.
+
+To get the new word instead, we must describe it:
+
+```systemverilog
+    always_ff @(posedge clock)
+        if (we_a) begin
+            mem[addr_a] <= datain_a;
+            data_a      <= datain_a;      // write-first: forward the new word
+        end else
+            data_a      <= mem[addr_a];
+```
+
+This is **write-first**, and the tool maps it onto the corresponding mode of
+the block. The SystemVerilog chooses the behaviour, and the block RAM is
+configured to match it. This is the general rule of inference: describe the
+exact behaviour, and let the tool find the hardware.
+:::
+
+### Simple and true dual-port RAM
+
+![The three RAM primitives in `rtl/mem`. The single-port RAM has one read/write port. The simple dual-port RAM has a write port and a separate read port. The true dual-port RAM has two complete read/write ports. All three read synchronously.](../images/blocks/ram-primitives.svg){#fig-ram-primitives}
+
+::: {.content-visible when-format="revealjs"}
+### Simple dual-port RAM
+
+```systemverilog
+    always_ff @(posedge clock) begin
+        if (we) mem[addr_w] <= datain;
+        data_reg <= mem[addr_r];
+    end
+```
+
+- **Two addresses**: one for writing, one for reading
+- One `always_ff`: write port and read port share the **clock**
+- Read and write **at the same time**, at different addresses
+- Typical use: **FIFOs**, line buffers
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The simple dual-port RAM separates the two directions. It has a write
+address and a read address, so it can write one word and read another in
+the same cycle. The description is still one `always_ff` block, with one
+clock, but the read uses `addr_r` instead of the write address. This is the
+memory of a FIFO: the producer writes at the tail while the consumer reads
+at the head.
+
+```systemverilog
+    always_ff @(posedge clock) begin
+        if (we) mem[addr_w] <= datain;
+        data_reg <= mem[addr_r];
+    end
+```
+:::
+
+### True dual-port RAM
+
+```systemverilog
+    always_ff @(posedge clock) begin
+        if (we_a) mem[addr_a] <= datain_a;
+        data_a <= mem[addr_a];
+    end
+
+    always_ff @(posedge clock) begin
+        if (we_b) mem[addr_b] <= datain_b;
+        data_b <= mem[addr_b];
+    end
+```
+
+::: {.content-visible when-format="revealjs"}
+- **Two** complete single ports on **one** array
+  - one `always_ff` per port, each reads **and** writes
+- Maps onto the **TDP** mode of the block RAM
+- Same address written by **both** ports in one cycle: **undefined**
+  - as in real BRAM, simulation lets port B win
+  - the design must **avoid** it
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The true dual-port RAM is two single-port RAMs that share the array. Each
+port has its own `always_ff` block, and each can read and write in every
+cycle, independently of the other (@fig-ram-primitives). Synthesis maps
+this description onto the true dual-port mode of the block RAM.
+
+One case has no defined result: both ports writing the same address in the
+same cycle. In the hardware, the two writes collide, and the stored word is
+undefined. In simulation, the block of port B executes last and wins, which
+hides the problem. A design that uses a true dual-port RAM must make sure
+that this case never happens. For the HIPV memory we will see why it cannot.
+:::
+
+### Initialization from a file
+
+```systemverilog
+    initial begin
+        if (INIT_FILE != "") $readmemh(INIT_FILE, mem);
+    end
+```
+
+```text
+00500093
+00102023
+0000006f
+...
+```
+
+::: {.content-visible when-format="revealjs"}
+- `$readmemh`: reads **hex** words from a text file into the array
+  - one word per line, from address 0 upwards
+- In an `initial` block: runs at **elaboration**
+- **Synthesis**: the contents go into the **bitstream**
+  - the FPGA starts with the program already in memory
+  - no boot loader, no flash, no JTAG download
+- **Simulation** reads the same file
+- `INIT_FILE = ""`: no initialization
+:::
+
+::: {.content-visible unless-format="revealjs"}
+A memory that holds a program must start with the program in it. The system
+task `$readmemh` reads a text file of hexadecimal words into the array, one
+word per line, starting at address 0. Placed in an `initial` block, it runs
+once, at elaboration. For a simulator, this simply fills the array before
+the simulation starts. For synthesis, an `initial` block is normally
+meaningless, but this one is an exception that all FPGA tools support: the
+contents become the initial contents of the block RAM in the bitstream.
+When the FPGA is configured, the memory already holds the program, and no
+boot loader, flash memory, or download over JTAG is needed.
+
+The file name is a parameter, `INIT_FILE`. An empty string skips the
+initialization, so the same module serves both as an initialized memory and
+as an empty one. The three words in the example are the instructions
+`addi x1, x0, 5`, `sw x1, 0(x0)`, and `jal x0, 0`, a program that stores 5
+and then loops forever.
+
+The same mechanism builds read-only memories. An array that is initialized
+from a file and never written is a ROM, and with a synchronous read it also
+maps onto block RAM. A small ROM can just as well be a `case` statement,
+like the decoder of a seven-segment display, which synthesis turns into
+logic.
+:::
+
+### Asynchronous read: not a block RAM
+
+```systemverilog
+    always_ff @(posedge clock)
+        if (we) mem[addr] <= datain;
+
+    assign dataout = mem[addr];      // asynchronous read
+```
+
+::: {.content-visible when-format="revealjs"}
+- Read **without** a register: data follows the address in the same cycle
+- Block RAM **cannot** do this → **distributed RAM** (or flip-flops)
+- Fine for small memories: the register file
+- A 64 KiB memory written this way: **does not fit**, or fails timing
+- Inference checklist for BRAM:
+  - read **registered** in `always_ff`
+  - **no reset** on the array
+  - at most **two** ports
+:::
+
+::: {.content-visible unless-format="revealjs"}
+If the read is a continuous assignment, the data follows the address
+combinationally, in the same cycle. A block RAM cannot do this, because its
+read is registered inside the block. The tool therefore builds the memory
+from distributed RAM, or from flip-flops and multiplexers. For a small
+memory, such as the register file, this is exactly what we want. For a
+64 KiB memory, it would use far more LUTs than the device has, or be
+hopelessly slow.
+
+When a memory does not end up in block RAM, the cause is almost always one
+of three things: the read is not registered, the array has a reset, or the
+description asks for more than two ports. The synthesis report lists the
+inferred memories and the primitives they use, and it is worth checking
+after every change to a memory.
+:::
+
+## The memory of the HIPV SoC
+
+### Requirements
+
+::: {.content-visible when-format="revealjs"}
+- Two masters need memory **at the same time**
+  - IFU: an instruction fetch in **almost every** cycle
+  - LSU: loads and stores
+- One program image: code **and** data (`.rodata`, `.data`)
+- Byte and halfword stores: `sb`, `sh` must change **only** their bytes
+- OBI slave, behind the crossbar
+- Initialized at configuration
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The memory of the SoC must serve two masters. The IFU fetches an
+instruction in almost every cycle, and the LSU loads and stores data
+whenever a memory instruction reaches the Memory stage. If the two had to
+take turns, every load and store would stall the fetch. The memory must
+also hold one program image, with code and data together, because the
+compiler places constants (`.rodata`) and initialized variables (`.data`)
+next to the code, and a load must be able to read them. Stores of bytes and
+halfwords must change only the bytes they address. And the memory must be an
+OBI slave, like the peripherals, and start with the program in it.
+:::
+
+### Which primitive?
+
+::: {.content-visible when-format="revealjs"}
+| Primitive | Ports | Verdict |
+|---|---|---|
+| single-port | 1 R/W | fetch and data **take turns** on every access |
+| simple dual-port | 1 R + 1 W | **one read port**: a load and a fetch collide |
+| true dual-port | 2 × R/W | **used**: fetch on A, load or store on B |
+
+- TDP maps **directly** onto BRAM
+- Synchronous read matches OBI: **address phase** in N, **data** in N + 1
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The three primitives of the previous section lead to a clear choice:
+
+| Primitive | Ports | Verdict |
+|---|---|---|
+| `sync_single_port_RAM` | 1 read/write | instruction fetch and data access take turns on every access |
+| `sync_simple_dual_port_RAM` | 1 read + 1 write | only one read port, so a load and a fetch collide |
+| `sync_dual_port_RAM` | 2 × read/write | **used**: the fetch reads on port A while the LSU reads or writes on port B |
+
+The true dual-port RAM gives each master its own port, so a fetch and a
+load or a store proceed in the same cycle. It maps directly onto the true
+dual-port mode of the block RAM. And its synchronous read fits OBI
+naturally: the address phase presents the address in one cycle, and the data
+is ready for the response in the next. The other two primitives remain in
+`rtl/mem` as teaching material.
+:::
+
+### One RAM, two windows
+
+![The unified memory `obi_ram`. One true dual-port RAM sits behind two OBI slave ports. Port A serves the IMEM window and port B the DMEM window of the address map. Both windows reach the same physical words.](../images/blocks/obi-ram.svg){#fig-obi-ram}
+
+::: {.content-visible when-format="revealjs"}
+### One RAM, two windows
+
+- Address map: **IMEM** `0x0000_0000`, **DMEM** `0x1000_0000`, 64 KiB each
+- Both windows → the **same** RAM
+  - IMEM through port A, DMEM through port B
+  - each port uses `ObiAddr[15:2]`: same offset = **same word**
+- **Von Neumann**: one image, `lw` can read code and constants
+- Yet fetch and data run **in parallel**: two crossbar slaves, two RAM ports
+- No collision of two writes: the **IFU never writes**
+:::
+
+::: {.content-visible unless-format="revealjs"}
+`obi_ram` puts one true dual-port RAM behind two OBI slave ports
+(@fig-obi-ram). In the address map of the previous chapters, the IMEM
+window starts at `0x0000_0000` and the DMEM window at `0x1000_0000`, both
+64 KiB. The crossbar treats them as two different slaves, `SLAVE_IMEM` and
+`SLAVE_DMEM`. But both lead to the same RAM, IMEM through port A and DMEM
+through port B. Each port uses only the word index within the window,
+`ObiAddr[15:2]`, so the same offset in both windows is the same physical
+word. A store through the DMEM window is visible to a fetch through the
+IMEM window, and the other way around.
+
+This makes the machine a von Neumann machine, with one memory for code and
+data and one program image, while fetch and data accesses still run in
+parallel, because they reach the RAM through different crossbar slaves and
+different ports. It also resolves the one undefined case of the true
+dual-port RAM. Two writes to the same word in the same cycle would need two
+writing masters, but the IFU never writes, so port A only reads.
+:::
+
+### The OBI port controller
+
+```systemverilog
+module obi_ram_port #(parameter ADDR_WIDTH = 14) (
+  input  logic                  clk, reset,
+  // OBI slave port
+  input  logic                  ObiReq,
+  output logic                  ObiGnt,
+  input  logic [31:0]           ObiAddr,
+  input  logic                  ObiWe,
+  input  logic [3:0]            ObiBe,
+  input  logic [31:0]           ObiWdata,
+  output logic                  ObiRvalid,
+  output logic [31:0]           ObiRdata,
+  // RAM port (word addressed, 1-cycle read latency)
+  output logic [ADDR_WIDTH-1:0] RamAddr,
+  output logic [31:0]           RamWdata,
+  output logic                  RamWe,
+  input  logic [31:0]           RamRdata);
+```
+
+::: {.content-visible when-format="revealjs"}
+- Between the **bus** and **one raw RAM port**
+- OBI slave port on one side, RAM port on the other
+- **Captures** the request at the grant
+- Needs a **state machine**, unlike the peripherals
+  - a byte store takes **two** RAM cycles
+:::
+
+::: {.content-visible unless-format="revealjs"}
+Each OBI port of `obi_ram` is an `obi_ram_port`, a controller between the
+bus and one raw port of the RAM. Its OBI side is the same eight signals as
+every other slave. Its RAM side is a word address, write data, a write
+enable, and the read data. It captures the request at the grant, so that
+the bus is released while the RAM finishes the access.
+
+Unlike the peripherals of the previous chapter, the controller needs a
+state machine. Reads and word stores would still fit the one-cycle pattern
+of the GPIO, but byte and halfword stores do not, for a reason that comes
+from the RAM primitive.
+:::
+
+### Byte stores by read-modify-write
+
+::: {.content-visible when-format="revealjs"}
+- `sb x5, 1(x6)`: change **byte 1** only, `ObiBe = 0010`
+- Our RAM primitive: **one** write enable for the whole word
+- **Read-modify-write** (RMW):
+  1. **read** the old word
+  2. **merge**: `(old & ~mask) | (new & mask)`
+  3. **write** the merged word back
+- One extra cycle for `sb` and `sh`
+- Alternative: **four byte write enables** in the primitive
+  - BRAM has them, the primitive stays simpler without
+  - natural **extension** exercise
+:::
+
+::: {.content-visible unless-format="revealjs"}
+A store of a byte, for example `sb x5, 1(x6)`, must change byte 1 of a word
+and leave the other three bytes as they were. The LSU says which bytes with
+`ObiBe = 0010`. Our RAM primitive, however, has a single write enable for
+the whole word: a write replaces all 32 bits. The controller therefore
+performs a **read-modify-write** (RMW). It first reads the old word, then
+merges the enabled bytes of the new data into it, with the byte mask built
+from `ObiBe`, `(old & ~mask) | (new & mask)`, and finally writes the merged
+word back. This costs one extra cycle for every `sb` and `sh`.
+
+The block RAM itself has byte write enables, so the alternative is to give
+the primitive four write enables, one per byte, and to write the enabled
+bytes directly. This would remove the extra cycle. HIPV keeps the primitive
+in its simplest form, the one from the earlier years of the course, and
+leaves the byte write enables as a natural extension exercise.
+:::
+
+### The controller as an ASM chart
+
+![ASM chart of `obi_ram_port`. In IDLE the port grants every request and drives the RAM with the live address. A read or a word store uses the RAM in that cycle and goes to RESP. A sub-word store only reads in IDLE, and writes the merged word in RMW. RESP returns the response, which the masters always accept.](../images/blocks/obi-ram-port-asm.svg){#fig-obi-ram-port-asm}
+
+::: {.content-visible when-format="revealjs"}
+### The controller as an ASM chart
+
+- **IDLE**: `ObiGnt = 1`, RAM sees the **live** address
+  - read: RAM reads, data registered at the edge
+  - `sw`: RAM **writes** at once
+  - `sb`, `sh`: RAM **reads the old word**
+  - capture `Addr`, `Wdata`, `Be` → next state
+- **RMW**: write `merge(RamRdata, WdataQ)` to `AddrQ`
+- **RESP**: `ObiRvalid = 1`, `ObiRdata = RamRdata`
+  - zero for a sub-word store
+- `ObiGnt = 0` outside IDLE: **one** access at a time
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The controller has three states (@fig-obi-ram-port-asm). In **IDLE**,
+`ObiGnt` is high, and the RAM port is driven with the live address of the
+bus, so the RAM starts the access in the cycle of the handshake. For a read,
+the RAM reads, and the data is registered at the edge. For a word store,
+the RAM writes the full word at once. For a byte or halfword store, it does
+not write yet, but reads the old word. In every case, the controller
+captures the address, the write data, and the byte mask, and moves on.
+
+A sub-word store goes through **RMW**. In this state the old word is on
+`RamRdata`, the controller merges the captured data into it and writes the
+result back to the captured address. Every access ends in **RESP**, where
+`ObiRvalid` is high and `ObiRdata` carries the read data of the RAM. For a
+sub-word store, the read data is the old word, which means nothing to the
+master, so the controller returns zero instead. From RESP the controller
+returns to IDLE, because in our SoC a response is always accepted.
+
+The grant is high only in IDLE, so a port handles one access at a time. The
+crossbar would not send a second request anyway, as its `SlaveBusy` flag
+blocks the slave until the response has come back.
+:::
+
+### The controller in SystemVerilog
+
+```systemverilog
+  always_comb
+    case (State)
+      IDLE:    if (~AcceptQ) NextState = IDLE;
+               else if (ObiWe & (ObiBe != 4'b1111)) NextState = RMW;
+               else NextState = RESP;
+      RMW:     NextState = RESP;
+      default: NextState = IDLE;  // RESP: response always accepted
+    endcase
+
+  always_comb
+    if (State == IDLE) begin
+      RamAddr  = ObiAddr[ADDR_WIDTH+1:2];
+      RamWdata = ObiWdata;
+      RamWe    = AcceptQ & ObiWe & (ObiBe == 4'b1111);
+    end else begin
+      RamAddr  = AddrQ;
+      RamWdata = (RamRdata & ~ByteMaskQ) | (WdataQ & ByteMaskQ);
+      RamWe    = (State == RMW);
+    end
+
+  assign ObiGnt    = (State == IDLE);
+  assign ObiRvalid = (State == RESP);
+  assign ObiRdata  = SubWordQ ? 32'b0 : RamRdata;
+```
+
+::: {.content-visible when-format="revealjs"}
+- Next state: sub-word store → **RMW**, everything else → **RESP**
+- RAM drive: **live** bus in IDLE, **captured** copy afterwards
+- `RamWe` in IDLE: only a **full-word** store
+- `RamWdata` after IDLE: the **merge**, used only in RMW
+- `AcceptQ = ObiReq & ObiGnt`, `ObiAddr[15:2]`: the word index
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The SystemVerilog follows the chart closely. The next-state logic sends a
+sub-word store to RMW and every other accepted request to RESP. The RAM
+drive is a multiplexer between the live bus, used in IDLE, and the captured
+copy, used in the two later states. In IDLE the write enable is set only for
+a full-word store, and after IDLE only in RMW, where the write data is the
+merge of the old word with the captured new data. The word address is
+`ObiAddr[ADDR_WIDTH+1:2]`, which for the default depth of 2^14^ words is
+`ObiAddr[15:2]`. The bits above it are ignored, so an address beyond the
+64 KiB of the window wraps around within it.
+:::
+
+### Timing of the memory
+
+![`obi_ram_port` serving a load, a word store, and a byte store. The load and the word store are granted in IDLE and answered in RESP, one cycle later. The byte store reads the old word in IDLE, writes the merged word in RMW, and is answered two cycles after the grant. The grant is low in every cycle outside IDLE.](../images/waves/ram_port_timing.svg){#fig-ram-port-timing}
+
+::: {.content-visible when-format="revealjs"}
+### Timing of the memory
+
+| Access | Sequence | Response after grant |
+|---|---|---|
+| `lw` | grant + RAM read → RESP | **1** cycle |
+| `sw` | grant + RAM write → RESP | **1** cycle |
+| `sb`, `sh` | grant + read → RMW: write → RESP | **2** cycles |
+
+- At most one access every **two** cycles per port
+- Measured in `tb/unit/obi_ram`: 1, 1, and 2 cycles
+:::
+
+::: {.content-visible unless-format="revealjs"}
+@fig-ram-port-timing shows the three kinds of access:
+
+| Access | Sequence | Response after the grant |
+|---|---|---|
+| load | grant and RAM read, then RESP | 1 cycle |
+| word store | grant and RAM write, then RESP | 1 cycle |
+| byte or halfword store | grant and RAM read, merge and write in RMW, then RESP | 2 cycles |
+
+The unit testbench `tb/unit/obi_ram` measures exactly these latencies. Since
+the grant is low in RESP, a port accepts at most one access every two
+cycles. Making the memory faster means granting in RESP as well, so that a new
+access overlaps the response of the previous one, or adding byte write
+enables, which removes the RMW cycle. Both are possible improvements, and
+both trade simplicity for speed.
+:::
+
+### From program to bitstream
+
+```sh
+riscv32-unknown-elf-objcopy -O binary prog.elf prog.bin
+python3 scripts/mkmem.py --bin prog.bin -o mem_init.hex --words 16384
+```
+
+```systemverilog
+  obi_ram #(.ADDR_WIDTH(14), .INIT_FILE("mem_init.hex")) mem(...);
+```
+
+::: {.content-visible when-format="revealjs"}
+- `objcopy`: ELF → raw **binary** image
+- `mkmem.py`: binary → **one hex word per line**, padded with `nop`
+  - refuses an image that does not fit
+- `INIT_FILE`: passed down to `sync_dual_port_RAM`
+- Synthesis: **16 × RAMB36**, TDP mode, contents in the bitstream
+- Simulation (Verilator): reads the **same** file
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The last step joins the software and the hardware. The compiler produces an
+ELF file, `objcopy` turns it into a raw binary image, and the script
+`mkmem.py` writes the image as one 32-bit hexadecimal word per line, padded
+with `nop` instructions to the depth of the memory. It refuses an image that
+does not fit. The file name is passed to `obi_ram` as `INIT_FILE`, which
+hands it down to the RAM primitive and its `$readmemh`.
+
+Synthesis of the memory confirms that the description does what we
+intended. The true dual-port template is inferred as block RAM in true
+dual-port mode, 16 RAMB36 blocks for the 64 KiB, about 12 percent of the
+135 in the device, and the contents of `mem_init.hex` become part of the
+bitstream. Verilator reads the same file in simulation, so the program that
+runs in the testbench is bit for bit the program that runs on the board.
+:::
+
+### Known simplifications
+
+::: {.content-visible when-format="revealjs"}
+- `sb`, `sh` cost an **extra cycle** (RMW)
+- **One access per two cycles** per port
+- **No error response** inside a window: addresses wrap
+- **No protection**: a program can overwrite its own code
+  - but self-modifying code is **demonstrable**
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The memory is deliberately simple, and its limits are worth stating. Byte
+and halfword stores take an extra cycle, and each port handles at most one
+access every two cycles. An address beyond the end of the memory but inside
+its window wraps around instead of causing an error. Only addresses outside
+every window reach the error responder of the crossbar. And because both windows alias the
+same words, nothing prevents a program from overwriting its own code. This
+is a hazard for a buggy program, but it also makes self-modifying code
+possible, which is an instructive experiment.
+:::
+
+## Summary
+
+::: {.content-visible when-format="revealjs"}
+- A RAM: **depth**, **width**, **ports**, **read timing**, read during write
+- FPGA storage: **flip-flops**, **distributed RAM** (async read),
+  **block RAM** (sync read, 36 Kb, 2 ports)
+- BRAM inference: **registered read**, **no reset**, at most **two ports**
+- Read-first or write-first: chosen by the **code**
+- `$readmemh` in `initial`: contents in the **bitstream**
+- HIPV memory: **one** TDP RAM, **two** OBI ports, IMEM and DMEM **alias**
+- `obi_ram_port`: IDLE, RMW, RESP. Byte stores by **read-modify-write**
+:::
+
+::: {.content-visible unless-format="revealjs"}
+A RAM is described by its depth, width, ports, read timing, and
+read-during-write behaviour. An FPGA offers three kinds of storage:
+flip-flops, distributed RAM built from SLICEM LUTs with an asynchronous
+read, and block RAM, dedicated 36 Kb blocks with two ports and a
+synchronous read. We do not instantiate them. We describe the behaviour in
+SystemVerilog, and synthesis infers the hardware, provided that the read is
+registered, the array has no reset, and no more than two ports are used.
+The code even decides the write mode of the block, and `$readmemh` in an
+`initial` block places the initial contents in the bitstream.
+
+The memory of the HIPV SoC applies all of this. One true dual-port RAM sits
+behind two OBI slave ports, so instruction fetch and data access proceed in
+parallel, while the IMEM and DMEM windows alias the same words and the
+machine keeps one program image. Each port is an `obi_ram_port` controller,
+a small state machine that answers reads and word stores one cycle after the
+grant and implements byte and halfword stores by read-modify-write.
+
+With the memory, the last slave behind the crossbar is in place, and the
+HIPV SoC is complete: a core, a crossbar, a memory, and three peripherals,
+all written by us and small enough to read in full.
+:::

@@ -3,6 +3,8 @@ title: "System on chip design"
 format:
   revealjs:
     slide-level: 3
+    scrollable: true
+    smaller: true
 ---
 
 # System on chip design {#sec-soc .unnumbered}
@@ -83,6 +85,8 @@ third parties, or from our own earlier projects.
 ![The development flow of an FPGA SoC. After the partition, the hardware path and the software path run in parallel. The hardware path passes the memory map to the software path. Both paths end in an artifact, the bitstream and the memory image, which are integrated on the board and tested together. A failed test sends us back.](../images/blocks/soc-flow.svg){#fig-soc-flow}
 
 ::: {.content-visible when-format="revealjs"}
+### The development flow
+
 1. **Partition**: which function in hardware, which in software
 2. **Hardware path**
    - select IP cores, design custom cores with a bus wrapper
@@ -250,6 +254,8 @@ is small.
 ![A basic SoC: masters, an interconnect with the address decoder and the read data multiplexer, slaves, and a bridge to a slower bus.](../images/blocks/soc-components.svg){#fig-soc-components}
 
 ::: {.content-visible when-format="revealjs"}
+### The parts of a bus system
+
 - **Bus**: signals shared by several blocks
   - clock and reset
   - **address** bus
@@ -376,6 +382,8 @@ single transaction needs.
 ![Three transactions with a round trip of three cycles. A blocking manager waits for each response, so it needs nine cycles. A pipelined manager issues a new request in every cycle, and the last response arrives in cycle 5.](../images/waves/obi_blocking_pipelined.svg){#fig-obi-pipelined}
 
 ::: {.content-visible when-format="revealjs"}
+### Transactions: blocking and pipelined
+
 - Every transaction has two phases: **request** and **response**
 - **Blocking**: the next request waits for the previous response
   - simple
@@ -419,7 +427,7 @@ neither.
 ![The two channels of OBI. The address channel A carries the request from the manager to the subordinate, and the response channel R carries the answer back.](../images/blocks/obi-channels.svg){#fig-obi-channels}
 
 ::: {.content-visible when-format="revealjs"}
-**Address channel A** (request)
+### Address channel A (request)
 
 | Signal | Meaning |
 |---|---|
@@ -430,7 +438,7 @@ neither.
 | `req` | request valid, from the manager |
 | `gnt` | grant, from the subordinate: request accepted |
 
-**Response channel R**
+### Response channel R
 
 | Signal | Meaning |
 |---|---|
@@ -481,6 +489,8 @@ The signals of the response channel are:
 ![An OBI write transaction. The manager holds `req` and the request signals in cycles 2 and 3. The subordinate grants in cycle 3, after one wait cycle, and signals that the write is complete with `rvalid` in cycle 5.](../images/waves/obi_write.svg){#fig-obi-write}
 
 ::: {.content-visible when-format="revealjs"}
+### Write transaction
+
 1. **Address phase**: the manager drives the address and write signals and
    raises `req`
 2. **Grant**: the phase completes when the subordinate raises `gnt`
@@ -511,6 +521,10 @@ A write transaction (@fig-obi-write) has three steps.
 We assume that `rready` is always 1, so the response completes in the cycle
 of `rvalid`. In general, the response completes only in a cycle in which both
 `rvalid` and `rready` are 1.
+:::
+
+::: {.content-visible when-format="revealjs"}
+### Read transaction
 :::
 
 ![An OBI read transaction. The address phase is the same as for a write, with `we = 0`. In the response phase, `rvalid` marks the cycle in which `rdata` is valid.](../images/waves/obi_read.svg){#fig-obi-read}
@@ -570,6 +584,82 @@ may now think of the next question. When you are ready to answer, you check
 that the professor is listening, which is `rready`. You give your answer,
 which is `rvalid` with the data on `rdata`, and the transaction is complete.
 :::
+:::
+
+### Outstanding transactions
+
+![A pipelined manager with three transactions. The address phase AP lasts from `req` to the handshake on channel A, and the response phase RP lasts from that handshake to the handshake on channel R. Every handshake on channel A increments the counter of outstanding transactions, and every handshake on channel R decrements it. Three transactions are outstanding in cycle 5. In cycle 6 the manager is not ready, so the response waits.](../images/waves/obi_outstanding.svg){#fig-obi-outstanding}
+
+::: {.content-visible when-format="revealjs"}
+### Outstanding transactions
+
+- **Outstanding**: accepted on A, not yet answered on R
+- **AP** (address phase): from `req` to the handshake `req & gnt`
+- **RP** (response phase): from that handshake to `rvalid & rready`
+- Handshake on **A**: counter **+1**, handshake on **R**: counter **−1**
+  - three grants in a row: **3** outstanding in cycle 5
+- `rready = 0` stalls the response, RP gets **longer** (cycle 6)
+
+```systemverilog
+  Outstanding <= Outstanding + (req & gnt) - (rvalid & rready);
+```
+
+- HIPV masters: at most **one** outstanding, the counter is 0 or 1
+:::
+
+::: {.content-visible unless-format="revealjs"}
+The two handshakes split every transaction into two phases, and they also
+give us a simple way to see how much pipelining is going on. A transaction
+is **outstanding** from the moment the subordinate accepts it on channel A
+until the moment its response is taken on channel R. In other words, it has
+been granted, but not yet answered.
+
+@fig-obi-outstanding marks the two phases of each transaction. The
+**address phase (AP)** starts when the manager raises `req` and ends with the
+handshake on channel A, in the cycle in which `req` and `gnt` are both 1. The
+**response phase (RP)** starts right after that handshake and ends with the
+handshake on channel R, in the cycle in which `rvalid` and `rready` are both 1.
+A transaction is outstanding exactly during its RP.
+
+The number of outstanding transactions follows from the handshakes alone.
+Every handshake on channel A adds one, and every handshake on channel R
+removes one. In hardware it is a single counter:
+
+```systemverilog
+  always_ff @(posedge clk)
+    if (reset) Outstanding <= '0;
+    else       Outstanding <= Outstanding + (req & gnt) - (rvalid & rready);
+```
+
+The figure follows three transactions.
+
+1. **Cycles 1 to 2.** The manager raises `req` in cycle 1, but the
+   subordinate is not ready and grants only in cycle 2. AP0 takes two cycles,
+   and after the handshake the counter becomes 1.
+2. **Cycles 3 and 4.** The manager keeps `req` high for the second and the
+   third transaction, and the subordinate grants each of them at once. AP1
+   and AP2 take a single cycle each, and the counter climbs to 2 and then to
+   3. In cycle 5, three transactions are in flight, and none of them has been
+   answered yet.
+3. **Cycle 5.** The response to the first transaction is taken on channel R,
+   and the counter falls back to 2 in cycle 6.
+4. **Cycle 6.** The subordinate has the second response ready, but the
+   manager holds `rready` low. Without a handshake on channel R, the
+   counter does not change, and RP1 simply gets longer.
+5. **Cycles 7 and 8.** The responses to the second and the third
+   transaction are taken one after the other, and the counter falls to 0.
+
+The counter changes one cycle after the handshake, because it is a register.
+If a handshake on channel A and one on channel R fell into the same cycle,
+the two would cancel, and the counter would keep its value.
+
+The counter is a useful way to describe a manager. A blocking manager never
+gets above 1, because it waits for each response before it issues the next
+request. A pipelined manager can reach higher values, and the largest value
+it can handle is a design parameter. The masters of the HIPV core are of the
+first kind: each keeps at most one transaction outstanding, so for them the
+counter is always 0 or 1. The interconnect in the next chapter relies on this
+property.
 :::
 
 ### OBI in HIPV
