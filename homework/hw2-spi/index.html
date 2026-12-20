@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SPI mode 0 animation</title>
+<meta name="claude:search" content="An animated explainer of the SPI bus. Step through a mode 0 transfer and watch a master and a slave shift register exchange one byte over MOSI and MISO, with a live timing diagram of CS, SCLK, MOSI and MISO. Below it, the theory of SPI and the four clock modes (CPOL and CPHA) with small timing diagrams. Also known as Serial Peripheral Interface tutorial or SPI timing diagram.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0e0e0e);--ink:light-dark(#111111,#f2f2f2);
+--red:light-dark(#e4002b,#ff3352);--grey:light-dark(#8c8c8c,#7a7a7a);
+--soft:light-dark(#f1f1f1,#1b1b1b);--line:light-dark(#d6d6d6,#333333);--on:light-dark(#ffffff,#0e0e0e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-stretch:112%;font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,52px)}
+h2{font-size:clamp(26px,3.4vw,38px);border-top:6px solid var(--ink);padding-top:14px;margin-bottom:18px}
+h3{font-size:20px;margin-bottom:8px}
+p{max-width:70ch;margin:0 0 12px}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.92em}
+header{border-top:10px solid var(--red)}
+header p{font-size:18px;margin-top:10px}
+.stage{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;margin-top:22px}
+.fig{background:var(--soft);padding:12px 12px 6px}
+svg{display:block;width:100%;height:auto}
+#ring text,#wave text,.mini text{font-family:"JetBrains Mono",ui-monospace,monospace}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button{font:700 16px Archivo,sans-serif;min-height:44px;padding:0 16px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer}
+button.pri{background:var(--ink);color:var(--bg)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+label{display:flex;gap:8px;align-items:center;font-weight:600}
+input[type=text]{font:700 16px "JetBrains Mono",monospace;width:4.2em;min-height:44px;padding:0 8px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);text-transform:uppercase}
+input[type=range]{accent-color:var(--red);width:120px}
+.now{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;align-items:baseline;border-left:6px solid var(--red);padding:6px 0 6px 14px;min-height:96px}
+.now b{font-size:15px;color:var(--red);font-stretch:112%}
+.now span{font-size:17px}
+.regs{display:flex;flex-wrap:wrap;gap:8px 28px;font-size:15px}
+.regs strong{font-family:"JetBrains Mono",monospace;font-size:20px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{border-bottom:2px solid var(--ink);font-stretch:112%}
+tr.hl td{background:var(--soft);font-weight:600}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:16px}
+.mode{border-top:4px solid var(--ink);padding-top:10px}
+.mode.us{border-color:var(--red)}
+.mode p{font-size:15px;margin:6px 0 0}
+.tag{display:inline-block;background:var(--red);color:#fff;font-size:13px;font-weight:700;padding:1px 8px;margin-left:8px;vertical-align:middle}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:28px}
+ol.steps{counter-reset:s;list-style:none;padding:0;margin:0}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+ol.steps li::before{content:counter(s);font:800 30px/1 Archivo,sans-serif;font-stretch:112%;color:var(--red)}
+ul{padding-left:20px;margin:0}
+li{margin-bottom:6px}
+.small{font-size:14px;color:var(--grey)}
+.cell rect{transition:none}
+.cell{transition:transform .45s ease}
+.cell.jump{transition:none}
+.cell.flash rect{animation:fl .6s ease}
+@keyframes fl{from{opacity:.1}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.cell{transition:none}.cell.flash rect{animation:none}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:700}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+<div class="wrap">
+<h1>How SPI moves a byte: mode 0, edge by edge</h1>
+<p>A master and a slave each hold an 8-bit shift register. Over eight clock cycles the two registers form one ring and swap their contents: the master's byte leaves on MOSI while the slave's byte arrives on MISO. Step through the transfer below.</p>
+
+<div class="stage">
+  <div class="fig">
+    <svg id="ring" viewBox="0 0 960 330" role="img" aria-label="Master and slave shift registers connected by SCLK, CS, MOSI and MISO"></svg>
+  </div>
+
+  <div class="now" aria-live="polite">
+    <b id="step">Step 1 / 19</b><span id="note"></span>
+  </div>
+
+  <div class="ctl">
+    <button id="back" aria-label="Previous step">Back</button>
+    <button id="play" class="pri">Play</button>
+    <button id="fwd" aria-label="Next step">Next</button>
+    <button id="reset">Reset</button>
+    <label for="spd">Speed <input id="spd" type="range" min="0.5" max="3" step="0.5" value="1"></label>
+    <label for="mb">Master sends 0x<input id="mb" type="text" maxlength="2" value="A5" spellcheck="false"></label>
+    <label for="sb">Slave sends 0x<input id="sb" type="text" maxlength="2" value="3C" spellcheck="false"></label>
+  </div>
+
+  <div class="fig">
+    <svg id="wave" role="img" aria-label="Timing diagram of the transfer, revealed up to the current step"></svg>
+  </div>
+
+  <div class="regs">
+    <div>Master register <strong id="mr">0xA5</strong></div>
+    <div>Slave register <strong id="sr">0x3C</strong></div>
+    <div class="small">Black cells started in the master, red cells in the slave. Keys: left and right arrows step, space plays.</div>
+  </div>
+</div>
+</div>
+</header>
+
+<section class="band">
+<div class="wrap">
+<h2>What SPI is</h2>
+<div class="two">
+<div>
+<p>The Serial Peripheral Interface (SPI) is a synchronous serial bus for short distances, usually between chips on one board: a microcontroller or FPGA talking to flash memory, an ADC, a display, or a sensor. It has no formal standard. The de facto conventions come from Motorola, and every device datasheet states which of them it follows.</p>
+<ul>
+<li><b>Synchronous</b>: the master sends the clock, so both sides agree on when a bit is valid. No baud rate has to be matched, unlike the UART.</li>
+<li><b>Master and slave</b>: only the master starts a transfer and only the master drives the clock.</li>
+<li><b>Full duplex</b>: one bit goes out on MOSI and one bit comes in on MISO on every clock cycle. Even a pure read sends something, usually dummy bytes.</li>
+<li><b>No addressing, no acknowledge</b>: a slave is chosen by its own chip-select line, and nothing confirms that it received the data. Any protocol on top (commands, registers) is defined by the device.</li>
+<li><b>Simple and fast</b>: no start or stop bits, no protocol overhead, clock rates from kHz to tens of MHz.</li>
+</ul>
+</div>
+<div>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Signal</th><th>Driven by</th><th>Function</th></tr></thead>
+<tbody>
+<tr><td><b>SCLK</b></td><td>master</td><td>Serial clock. Toggles only during a transfer, idle level set by CPOL.</td></tr>
+<tr><td><b>MOSI</b></td><td>master</td><td>Master out, slave in. Data from master to slave. Also called SDO on the master, SDI on the slave, or COPI.</td></tr>
+<tr><td><b>MISO</b></td><td>selected slave</td><td>Master in, slave out. Data from slave to master. A slave that is not selected leaves it in high impedance. Also called CIPO.</td></tr>
+<tr><td><b>CS</b> (SS)</td><td>master</td><td>Chip select, active low. Low for the whole transfer, one line per slave.</td></tr>
+</tbody>
+</table>
+</div>
+<p class="small" style="margin-top:10px">With several slaves, SCLK, MOSI and MISO are shared and each slave gets its own CS. Only the selected slave drives MISO, which is why MISO must be tri-stated when CS is high.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>The four SPI modes</h2>
+<p>Two bits describe the clock. <b>CPOL</b> (clock polarity) is the level of SCLK when idle. <b>CPHA</b> (clock phase) says on which edge data is sampled: with CPHA = 0 on the first (leading) edge of each cycle, with CPHA = 1 on the second (trailing) edge. Data changes on the opposite edge, so it is always stable half a cycle before it is sampled. Master and slave must use the same mode, which the slave's datasheet specifies.</p>
+<div class="scroll" style="margin:16px 0 22px">
+<table class="stack">
+<thead><tr><th>Mode</th><th>CPOL</th><th>CPHA</th><th>SCLK idle</th><th>Sample on</th><th>Shift out on</th></tr></thead>
+<tbody>
+<tr class="hl"><td>0</td><td>0</td><td>0</td><td>low</td><td>rising edge</td><td>falling edge</td></tr>
+<tr><td>1</td><td>0</td><td>1</td><td>low</td><td>falling edge</td><td>rising edge</td></tr>
+<tr><td>2</td><td>1</td><td>0</td><td>high</td><td>falling edge</td><td>rising edge</td></tr>
+<tr><td>3</td><td>1</td><td>1</td><td>high</td><td>rising edge</td><td>falling edge</td></tr>
+</tbody>
+</table>
+</div>
+<div class="modes" id="modes"></div>
+<p class="small" style="margin-top:14px">Red dashed lines mark the sampling edges. Bits shown are the first three of a byte, MSB first.</p>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>Mode 0, the one we use</h2>
+<div class="two">
+<div>
+<ol class="steps">
+<li><div><b>CS goes low.</b> The slave is selected and starts driving MISO. With CPHA = 0 the very first clock edge is already a sampling edge, so both sides must put their MSB on MOSI and MISO <i>now</i>, half a clock before the first rising edge.</div></li>
+<li><div><b>Rising edge: sample.</b> The master reads MISO, the slave reads MOSI. Both lines have been stable for half a period, so the sample is safe.</div></li>
+<li><div><b>Falling edge: shift.</b> Each register shifts by one. The sampled bit enters at the LSB end and the next bit appears at the MSB end, on the line.</div></li>
+<li><div><b>Repeat eight times.</b> After the eighth falling edge SCLK is back at its idle low level and the two registers have exchanged their bytes.</div></li>
+<li><div><b>CS goes high.</b> The transfer ends, the slave releases MISO. For more bytes, the master may keep CS low and continue clocking.</div></li>
+</ol>
+</div>
+<div>
+<h3>Things to get right in hardware</h3>
+<ul>
+<li>The first bit is driven on the falling edge of CS, not on a clock edge. Forgetting this shifts the whole byte by one bit.</li>
+<li>Sample on the rising edge and change on the falling edge. Changing on the rising edge as well makes the sample race the data.</li>
+<li>SCLK is generated from the system clock by a divider. In the master it is convenient to derive two one-cycle pulses from the divider, one for each SCLK edge, and use them as enables: the rising pulse samples MISO, the falling pulse shifts.</li>
+<li>Count rising edges: eight of them make one byte. Stop the clock low before CS goes high.</li>
+<li>Bit order is MSB first in most devices, but check the datasheet.</li>
+<li>Respect the slave's maximum SCLK frequency and its minimum CS setup and hold times.</li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+const st = { k: 0, m: 0xA5, s: 0x3C, spd: 1 };
+let F = [], timer = null;
+
+const hex = v => '0x' + v.toString(16).toUpperCase().padStart(2, '0');
+const lv = v => v === 'z' ? 'Z' : String(v);
+
+function build() {
+  const M = [], S = [];               // index 0 = MSB
+  for (let i = 7; i >= 0; i--) {
+    M.push({ id: 'm' + i, v: (st.m >> i) & 1, o: 'm', n: 'M' + i });
+    S.push({ id: 's' + i, v: (st.s >> i) & 1, o: 's', n: 'S' + i });
+  }
+  F = [];
+  const add = o => F.push({ M: M.slice(), S: S.slice(), ml: null, sl: null, e: null, ...o });
+  add({ cs: 1, sclk: 0, mosi: 'z', miso: 'z',
+    t: `Idle. CS is high, so no slave is selected. SCLK rests low (CPOL = 0). The master register holds ${hex(st.m)}, the slave register ${hex(st.s)}.` });
+  add({ cs: 0, sclk: 0, mosi: M[0].v, miso: S[0].v, e: 'cs',
+    t: `CS falls. In mode 0 the first edge will already sample, so both sides put their MSB on the line right away: MOSI = M7 = ${M[0].v}, MISO = S7 = ${S[0].v}.` });
+  for (let i = 0; i < 8; i++) {
+    const ml = S[0], sl = M[0];
+    add({ cs: 0, sclk: 1, mosi: sl.v, miso: ml.v, ml, sl, e: 'rise',
+      t: `Rising edge ${i + 1} of 8: sample. The master latches MISO = ${ml.v} (${ml.n}), the slave latches MOSI = ${sl.v} (${sl.n}). Neither line changes at this edge.` });
+    M.shift(); M.push(ml); S.shift(); S.push(sl);
+    const last = i === 7;
+    add({ cs: 0, sclk: 0, mosi: last ? sl.v : M[0].v, miso: last ? ml.v : S[0].v, e: 'fall',
+      t: last
+        ? `Falling edge 8 of 8: the last shift. The sampled bits enter both LSBs and the two bytes have swapped. SCLK is back at idle low.`
+        : `Falling edge ${i + 1} of 8: shift. Both registers move one place towards the MSB, the sampled bit enters at the LSB, and the next bits appear on the lines: MOSI = ${M[0].v} (${M[0].n}), MISO = ${S[0].v} (${S[0].n}).` });
+  }
+  add({ cs: 1, sclk: 0, mosi: 'z', miso: 'z', e: 'cs',
+    t: `CS rises and the transfer ends. The slave releases MISO. The master now holds ${hex(st.s)}, the byte the slave sent, and the slave holds ${hex(st.m)}.` });
+}
+
+/* ---------- ring diagram ---------- */
+const CW = 44, RY = 118, MX = 60, SX = 548;
+const ring = $('ring');
+const cells = {};
+function el(tag, a, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in a) e.setAttribute(k, a[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function ringStatic() {
+  ring.innerHTML = `
+  <rect x="20" y="26" width="420" height="220" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/>
+  <rect x="520" y="26" width="420" height="220" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/>
+  <text x="36" y="52" font-size="18" font-weight="700" fill="var(--ink)">Master</text>
+  <text x="536" y="52" font-size="18" font-weight="700" fill="var(--ink)">Slave</text>
+  <text x="${MX}" y="${RY - 10}" font-size="13" fill="var(--grey)">LSB</text>
+  <text x="${MX + 8 * CW}" y="${RY - 10}" font-size="13" fill="var(--grey)" text-anchor="end">MSB</text>
+  <text x="${SX}" y="${RY - 10}" font-size="13" fill="var(--grey)">LSB</text>
+  <text x="${SX + 8 * CW}" y="${RY - 10}" font-size="13" fill="var(--grey)" text-anchor="end">MSB</text>
+  <text x="${MX}" y="226" font-size="13" fill="var(--grey)">sampled bit</text>
+  <text x="${SX}" y="226" font-size="13" fill="var(--grey)">sampled bit</text>
+  <path id="w-sclk" d="M440 62H520"/><path id="w-cs" d="M440 88H520"/>
+  <path id="w-mosi" d="M${MX + 8 * CW} 140H${SX}"/>
+  <path id="w-miso" d="M${SX + 8 * CW} 140H952V300H8V140H${MX}"/>
+  <text x="480" y="56" font-size="13" text-anchor="middle" fill="var(--ink)">SCLK</text>
+  <text x="480" y="82" font-size="13" text-anchor="middle" fill="var(--ink)">CS</text>
+  <text x="480" y="132" font-size="13" text-anchor="middle" fill="var(--ink)">MOSI</text>
+  <text x="480" y="292" font-size="13" text-anchor="middle" fill="var(--ink)">MISO</text>
+  <text id="v-sclk" x="480" y="76" font-size="13" text-anchor="middle"></text>
+  <text id="v-cs" x="480" y="102" font-size="13" text-anchor="middle"></text>
+  <text id="v-mosi" x="480" y="158" font-size="15" font-weight="700" text-anchor="middle"></text>
+  <text id="v-miso" x="480" y="320" font-size="15" font-weight="700" text-anchor="middle"></text>
+  <text id="edge" x="36" y="80" font-size="15" font-weight="700" fill="var(--red)"></text>
+  <g id="lat-m"></g><g id="lat-s"></g>`;
+  for (const id of ['m', 's']) for (let i = 0; i < 8; i++) {
+    const g = el('g', { class: 'cell', id: 'c-' + id + i }, ring);
+    el('rect', { x: 0, y: 0, width: CW - 4, height: 44 }, g);
+    const t = el('text', { x: (CW - 4) / 2, y: 26, 'font-size': 18, 'font-weight': 700, 'text-anchor': 'middle' }, g);
+    const n = el('text', { x: (CW - 4) / 2, y: 40, 'font-size': 10, 'text-anchor': 'middle' }, g);
+    cells[id + i] = { g, t, n, x: null };
+  }
+}
+function wire(id, v) {
+  const p = $('w-' + id);
+  p.setAttribute('fill', 'none');
+  p.setAttribute('stroke', v === 'z' ? 'var(--grey)' : v ? 'var(--red)' : 'var(--ink)');
+  p.setAttribute('stroke-width', v === 1 ? 5 : 2.5);
+  p.setAttribute('stroke-dasharray', v === 'z' ? '6 6' : 'none');
+  const t = $('v-' + id);
+  t.textContent = v === 'z' ? 'Z' : v;
+  t.setAttribute('fill', v === 1 ? 'var(--red)' : v === 'z' ? 'var(--grey)' : 'var(--ink)');
+}
+function place(c, x, y) {
+  const o = cells[c.id];
+  o.g.classList.toggle('jump', o.x !== null && Math.abs(x - o.x) > 2 * CW);
+  if (o.x !== null && Math.abs(x - o.x) > 2 * CW) {
+    o.g.classList.remove('flash'); void o.g.getBBox(); o.g.classList.add('flash');
+  }
+  o.x = x;
+  o.g.setAttribute('transform', `translate(${x},${y})`);
+  o.g.style.transform = `translate(${x}px,${y}px)`;
+  const fill = c.o === 'm' ? 'var(--ink)' : 'var(--red)';
+  o.g.querySelector('rect').setAttribute('fill', fill);
+  o.t.textContent = c.v; o.t.setAttribute('fill', c.o === 'm' ? 'var(--bg)' : '#fff');
+  o.n.textContent = c.n; o.n.setAttribute('fill', c.o === 'm' ? 'var(--bg)' : '#fff');
+}
+function latch(gid, c, x) {
+  const g = $(gid);
+  g.innerHTML = '';
+  el('rect', { x, y: 176, width: CW - 4, height: 34, fill: 'none', stroke: 'var(--grey)', 'stroke-dasharray': '4 4' }, g);
+  if (!c) return;
+  el('rect', { x, y: 176, width: CW - 4, height: 34, fill: c.o === 'm' ? 'var(--ink)' : 'var(--red)' }, g);
+  const t = el('text', { x: x + (CW - 4) / 2, y: 199, 'font-size': 16, 'font-weight': 700, 'text-anchor': 'middle', fill: c.o === 'm' ? 'var(--bg)' : '#fff' }, g);
+  t.textContent = c.v;
+}
+function renderRing(f) {
+  f.M.forEach((c, i) => place(c, MX + (7 - i) * CW, RY));
+  f.S.forEach((c, i) => place(c, SX + (7 - i) * CW, RY));
+  latch('lat-m', f.ml, MX); latch('lat-s', f.sl, SX);
+  wire('sclk', f.sclk); wire('cs', f.cs); wire('mosi', f.mosi); wire('miso', f.miso);
+  $('edge').textContent = f.e === 'rise' ? 'SCLK rising: sample' : f.e === 'fall' ? 'SCLK falling: shift' : f.e === 'cs' ? (f.cs ? 'CS released' : 'CS asserted') : '';
+  const val = a => a.reduce((s, c) => s * 2 + c.v, 0);
+  $('mr').textContent = hex(val(f.M)); $('sr').textContent = hex(val(f.S));
+}
+
+/* ---------- timing diagram ---------- */
+function levels(vals, x0, sw, yh, yl) {
+  let d = '', dz = '', prev = null;
+  vals.forEach((v, j) => {
+    const xa = x0 + j * sw, xb = xa + sw;
+    if (v === 'z' || v == null) { dz += `M${xa} ${(yh + yl) / 2}H${xb}`; prev = null; return; }
+    const y = v ? yh : yl;
+    if (prev === null) d += `M${xa} ${y}`; else if (prev !== v) d += `V${y}`;
+    d += `H${xb}`; prev = v;
+  });
+  return `<path d="${d}" fill="none" stroke="var(--ink)" stroke-width="2"/><path d="${dz}" fill="none" stroke="var(--grey)" stroke-width="2" stroke-dasharray="5 4"/>`;
+}
+const wave = $('wave');
+function drawWave() {
+  const W = Math.max(wave.clientWidth, 320), L = 58, n = F.length, sw = (W - L - 6) / n;
+  const rows = [['CS', 'cs'], ['SCLK', 'sclk'], ['MOSI', 'mosi'], ['MISO', 'miso']];
+  const RH = 54, top = 22, H = top + rows.length * RH + 6;
+  wave.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  let s = `<rect x="${L + st.k * sw}" y="4" width="${sw}" height="${H - 8}" fill="var(--line)" opacity=".55"/>`;
+  F.forEach((f, j) => {
+    if (f.e === 'rise') {
+      const x = L + j * sw;
+      s += `<line x1="${x}" x2="${x}" y1="${top + RH - 6}" y2="${H - 4}" stroke="var(--red)" stroke-dasharray="3 3" stroke-width="1.5"/>`;
+      for (const r of [2, 3]) s += `<circle cx="${x}" cy="${top + r * RH + 14}" r="4" fill="var(--red)"/>`;
+      s += `<text x="${x}" y="14" font-size="13" text-anchor="middle" fill="var(--red)">${(j / 2) | 0}</text>`;
+    }
+  });
+  rows.forEach(([lab, key], r) => {
+    const yh = top + r * RH + 2, yl = yh + 26;
+    s += `<text x="0" y="${yl - 6}" font-size="13" font-weight="700" fill="var(--ink)">${lab}</text>`;
+    s += levels(F.map(f => f[key]), L, sw, yh, yl);
+    if (key === 'mosi' || key === 'miso') F.forEach((f, j) => {
+      if (f.e === 'rise' && sw > 13) s += `<text x="${L + j * sw}" y="${yl + 16}" font-size="13" text-anchor="middle" fill="var(--ink)">${f[key]}</text>`;
+    });
+  });
+  const fx = L + (st.k + 1) * sw;
+  if (st.k < n - 1) s += `<rect x="${fx}" y="0" width="${W - fx}" height="${H}" fill="var(--soft)" opacity=".78"/>`;
+  wave.innerHTML = s;
+}
+const ro = new ResizeObserver(drawWave);
+
+/* ---------- control ---------- */
+function show() {
+  st.k = Math.max(0, Math.min(F.length - 1, st.k));
+  const f = F[st.k];
+  renderRing(f);
+  drawWave();
+  $('step').textContent = `Step ${st.k + 1} / ${F.length}`;
+  $('note').textContent = f.t;
+}
+function stop() { clearInterval(timer); timer = null; $('play').textContent = st.k >= F.length - 1 ? 'Replay' : 'Play'; }
+function play() {
+  if (timer) return stop();
+  if (st.k >= F.length - 1) st.k = 0;
+  $('play').textContent = 'Pause';
+  show();
+  timer = setInterval(() => { if (st.k >= F.length - 1) return stop(); st.k++; show(); }, 1300 / st.spd);
+}
+function step(d) { stop(); st.k += d; show(); stop(); }
+function rebuild() {
+  const p = v => { const x = parseInt(v, 16); return /^[0-9a-f]{1,2}$/i.test(v) && !isNaN(x) ? x : null; };
+  const m = p($('mb').value.trim()), s = p($('sb').value.trim());
+  if (m !== null) st.m = m;
+  if (s !== null) st.s = s;
+  for (const c in cells) cells[c].x = null;
+  build(); show();
+}
+
+$('back').addEventListener('click', () => step(-1));
+$('fwd').addEventListener('click', () => step(1));
+$('play').addEventListener('click', play);
+$('reset').addEventListener('click', () => { stop(); st.k = 0; for (const c in cells) cells[c].x = null; show(); stop(); });
+$('spd').addEventListener('input', e => { st.spd = +e.target.value; if (timer) { stop(); play(); } });
+for (const id of ['mb', 'sb']) $(id).addEventListener('input', () => { stop(); st.k = 0; rebuild(); });
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+  if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+  else if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); play(); }
+});
+
+/* ---------- mode cards ---------- */
+function mini(cpol, cpha) {
+  const W = 300, L = 46, n = 9, sw = (W - L - 4) / n;
+  const cs = [1, 0, 0, 0, 0, 0, 0, 0, 1];
+  const clk = cs.map((c, j) => j >= 2 && j <= 7 ? (cpol ^ ((j - 2) % 2 === 0 ? 1 : 0)) : cpol);
+  const bits = [1, 0, 1];
+  const data = cs.map((c, j) => {
+    if (c) return 'z';
+    if (cpha === 0) return j <= 6 ? bits[(j - 1) >> 1] : bits[2];
+    return j < 2 ? 'z' : bits[Math.min(2, (j - 2) >> 1)];
+  });
+  const samp = cpha === 0 ? [2, 4, 6] : [3, 5, 7];
+  let s = '';
+  samp.forEach(j => { const x = L + j * sw; s += `<line x1="${x}" x2="${x}" y1="44" y2="104" stroke="var(--red)" stroke-dasharray="3 3" stroke-width="1.5"/>`; });
+  [['CS', cs, 8], ['SCLK', clk, 46], ['DATA', data, 82]].forEach(([lab, v, y]) => {
+    s += `<text x="0" y="${y + 16}" font-size="13" font-weight="700" fill="var(--ink)">${lab}</text>`;
+    s += levels(v, L, sw, y, y + 20);
+  });
+  samp.forEach((j, i) => { s += `<text x="${L + j * sw}" y="${120}" font-size="13" text-anchor="middle" fill="var(--ink)">b${7 - i}</text>`; });
+  return `<svg class="mini" viewBox="0 0 ${W} 126" role="img" aria-label="Timing of mode with CPOL ${cpol} and CPHA ${cpha}">${s}</svg>`;
+}
+const modes = [
+  [0, 0, 0, 'SCLK idles low. Data is sampled on the rising edge and changes on the falling edge. The first bit must be on the line when CS falls.'],
+  [1, 0, 1, 'SCLK idles low. Data changes on the rising edge and is sampled on the falling edge. The first rising edge puts out the first bit.'],
+  [2, 1, 0, 'SCLK idles high. Data is sampled on the falling edge and changes on the rising edge. Mode 0 with the clock inverted.'],
+  [3, 1, 1, 'SCLK idles high. Data changes on the falling edge and is sampled on the rising edge. Common next to mode 0: many devices accept both.']
+];
+$('modes').innerHTML = modes.map(([m, p, h, t]) =>
+  `<div class="mode${m === 0 ? ' us' : ''}"><h3>Mode ${m}${m === 0 ? '<span class="tag">homework</span>' : ''}</h3>
+   <div class="small">CPOL = ${p}, CPHA = ${h}</div>${mini(p, h)}<p>${t}</p></div>`).join('');
+
+/* ---------- boot ---------- */
+function start(d) {
+  if (d && typeof d.m === 'number') { st.m = d.m; st.s = d.s; st.k = d.k | 0; st.spd = d.spd || 1;
+    $('mb').value = st.m.toString(16).toUpperCase().padStart(2, '0');
+    $('sb').value = st.s.toString(16).toUpperCase().padStart(2, '0');
+    $('spd').value = st.spd; }
+  ringStatic(); build(); show(); stop();
+  ro.observe(wave);
+}
+window.claude?.hot?.snapshot?.(() => ({ k: st.k, m: st.m, s: st.s, spd: st.spd }));
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>
