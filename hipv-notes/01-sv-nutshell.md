@@ -1,22 +1,16 @@
 # SystemVerilog for the HIPV SoC
 
-This chapter is a short refresher. It collects only the parts of
-SystemVerilog that appear in the HIPV RTL. A full treatment of the language
-is given in the lab and in the references.
+This chapter is a short refresher. It collects only the parts of SystemVerilog that appear in the HIPV RTL, so that the reader can follow the code in the later chapters. A full treatment of the language is given in the lab and in the references.
 
 ## Why a hardware description language
 
-- A modern SoC has millions of gates: drawing them one by one does not scale
-- **HDL**: describes structure and behaviour of a digital system as text
-- Tools turn the text into hardware (**synthesis**) or into a running model
-  (**simulation**)
-- **Verilog** (1984) introduced for modelling and for testbenches
-- **SystemVerilog** (IEEE 1800) extends Verilog-2005 with new modelling and
-  verification features
-- We use a **synthesizable subset**, written at the register-transfer level
-  (RTL)
+A modern system on chip contains millions of gates, and drawing them one by one does not scale. Instead, we use a hardware description language (HDL), which describes the structure and the behavior of a digital system as text. Tools then turn this text either into hardware, which is called synthesis, or into a running model, which is called simulation.
+
+Verilog was introduced in 1984, both for modeling hardware and for writing testbenches. SystemVerilog, standardized as IEEE 1800, extends Verilog-2005 with new modeling and verification features. In this course we use only its synthesizable subset, and we write all designs at the register transfer level (RTL), where a circuit is described as registers connected by combinational logic.
 
 ## Modules, ports and signals
+
+The basic unit of a SystemVerilog description is the module. The keywords `module` and `endmodule` enclose the description, and every port of the module has a direction, a type and a name. The following module computes y = a·b + c.
 
 ```systemverilog
 module and_or (
@@ -29,10 +23,7 @@ module and_or (
 endmodule
 ```
 
-- `module` ... `endmodule` encloses the description
-- Every port has a **direction**, a **type** and a **name**
-- Modules instantiate other modules: **hierarchy**
-- `logic`: four-state type, used for all signals in HIPV, **one driver only**
+Modules can instantiate other modules, which gives a design its hierarchy. All signals in HIPV use the type `logic`. It is a four-state type, whose values are listed in the table below, and a signal of this type may have only one driver.
 
 | Value | Meaning |
 |---|---|
@@ -42,21 +33,21 @@ endmodule
 
 ## Vectors and constants
 
+A signal of more than one bit is declared as a vector. The range in the declaration gives the index of the most significant bit first, and a part select picks out a group of bits. Constants are written as size, apostrophe, base and value.
+
 ```systemverilog
 logic [31:0] Instr;     // 32-bit vector, bit 31 is the MSB
 Instr[6:0]              // part select: the opcode
 4'b1010   8'hA   8'd10  // size ' base value
 ```
 
-- Always give a **size**: a bare `10` is a 32-bit signed number
-- Underscores are ignored: `32'h2000_2000`
+We always give the size of a constant, because a bare `10` is a 32-bit signed number, which can silently change the width of an expression. Underscores inside a constant are ignored, which makes long values easier to read, as in `32'h2000_2000`.
 
 ## Continuous assignment and operators
 
-- `assign y = expr;` models **combinational logic**
-  - evaluated continuously, order of the lines does not matter
-  - it is a wire, not a statement that runs once
-- Two `assign`s to one net: two outputs shorted together, value `X`
+The statement `assign y = expr;` models combinational logic. It is evaluated continuously, and the order of the lines in which assignments are written does not matter. A continuous assignment is therefore best thought of as a wire, not as a statement that runs once. Two `assign` statements that drive the same net correspond to two outputs shorted together, and the net takes the value `X`.
+
+The operators of SystemVerilog are summarized in the table below, together with the width of their result.
 
 | Family | Operators | Result width |
 |---|---|---|
@@ -69,9 +60,7 @@ Instr[6:0]              // part select: the opcode
 | Conditional | `s ? a : b` | branches |
 | Concatenation | `{a, b}`, `{n{a}}` | sum of parts |
 
-- `&` versus `&&`: bit by bit versus true/false, the most common beginner error
-- Concatenation on the **left** side splits a vector into several signals.
-  HIPV uses this for the control word of the decoder:
+The most common beginner error is to confuse `&` with `&&`. The first operates bit by bit, while the second treats its operands as true or false. Concatenation can also be used on the left side of an assignment, where it splits a vector into several signals. HIPV uses this to unpack the control word of the decoder.
 
 ```systemverilog
 assign {RegWriteD, ImmSrcD, ALUSrcAD, ALUSrcBD, MemWriteD, ResultSrcD,
@@ -80,12 +69,9 @@ assign {RegWriteD, ImmSrcD, ALUSrcAD, ALUSrcBD, MemWriteD, ResultSrcD,
 
 ## Procedural blocks
 
-- `always_comb`: combinational logic described with `if` and `case`
-  - every output must get a value on **every** path, else a latch appears
-  - give **defaults** at the top of the block
-- `always_ff @(posedge clk)`: registers
-  - use **nonblocking** assignment `<=`
-  - all registers sample at the same edge, so the order does not matter
+Combinational logic that is easier to describe with `if` and `case` statements is written in an `always_comb` block. Every output of such a block must receive a value on every path through the block, otherwise the synthesis tool infers a latch. The simplest way to guarantee this is to assign default values at the top of the block.
+
+Registers are described in an `always_ff @(posedge clk)` block with the nonblocking assignment `<=`. Because all registers sample their inputs at the same clock edge, the order of the assignments inside the block does not matter. The following module is the register used throughout HIPV.
 
 ```systemverilog
 module flopenr #(parameter WIDTH = 8) (
@@ -99,14 +85,11 @@ module flopenr #(parameter WIDTH = 8) (
 endmodule
 ```
 
-- `flopenr` (flip-flop with **en**able and synchronous **r**eset) is the
-  single register primitive of HIPV
-  - every pipeline register, valid bit and peripheral register is a
-    `flopenr`
-  - `en = 1`: **update**, `en = 0`: **hold**
-- `parameter WIDTH`: one description, any width, `flopenr #(32) pcreg(...)`
+The module `flopenr`, a flip-flop with enable and synchronous reset, is the single register primitive of HIPV. Every pipeline register, every valid bit and every peripheral register is a `flopenr`. When `en` is 1 the register updates, and when it is 0 the register holds its value. The parameter `WIDTH` lets one description serve for any width, so a 32-bit program counter is simply `flopenr #(32) pcreg(...)`.
 
 ## Generic blocks of HIPV
+
+Besides `flopenr`, HIPV uses a handful of other generic blocks, among them the two-input multiplexer and the adder shown below. The set is completed by `mux3`, a multiplexer with two select bits, and `counter`.
 
 ```systemverilog
 module mux2 #(parameter WIDTH = 8) (
@@ -123,14 +106,11 @@ module adder #(parameter WIDTH = 8) (
 endmodule
 ```
 
-- Also `mux3` (two select bits) and `counter`
-- The datapaths of all five stages are built from these few blocks
-- Why: each block is verified once, and a stage reads like its block diagram
+The datapaths of all five pipeline stages are built from these few blocks. There are two reasons for this. Each block is verified once and then reused, and a stage built from them reads like its block diagram, which makes the RTL much easier to follow.
 
 ## Finite state machines
 
-- Three parts: **state register**, **next-state logic**, **output logic**
-- States as an enumerated type:
+A finite state machine (FSM) consists of three parts: the state register, the next-state logic and the output logic. In SystemVerilog the states are declared as an enumerated type, and the state register is an ordinary `always_ff` block.
 
 ```systemverilog
 typedef enum logic [1:0] {REQUEST, WAIT_RESP, DONE} statetype;
@@ -141,14 +121,11 @@ always_ff @(posedge clk)
   else       State <= NextState;
 ```
 
-- **Moore** output: depends only on the state
-- **Mealy** output: depends on the state **and** the inputs, reacts in the
-  same cycle
-- HIPV uses FSMs in the IFU, the LSU, the memory port and the UART
+We distinguish two kinds of outputs. A Moore output depends only on the state. A Mealy output depends on the state and on the inputs, so it reacts to an input in the same cycle. HIPV uses FSMs in the instruction fetch unit, the load/store unit, the memory port and the UART.
 
 ## Packages and generate loops
 
-- `package`: one place for constants shared by several modules
+A `package` provides one place for constants that are shared by several modules. A module imports the package and can then use its constants directly.
 
 ```systemverilog
 package hipv_pkg;
@@ -160,7 +137,7 @@ module idudec (...);
   import hipv_pkg::*;
 ```
 
-- `generate for`: copies hardware at **elaboration**, once per index
+A `generate for` loop copies hardware at elaboration, once for every value of the loop index.
 
 ```systemverilog
 genvar m;
@@ -172,7 +149,4 @@ generate
 endgenerate
 ```
 
-- `genvar` exists only at elaboration, it is not a signal
-- `[m*32 +: 32]`: **indexed part select**, 32 bits starting at bit `m*32`
-- Used in the crossbar, where the hardware grows with the number of masters
-  and slaves
+The loop variable is declared as a `genvar`. It exists only during elaboration and is not a signal. The expression `[m*32 +: 32]` is an indexed part select, which selects 32 bits starting at bit `m*32`. HIPV uses generate loops in the crossbar, where the amount of hardware grows with the number of masters and slaves.

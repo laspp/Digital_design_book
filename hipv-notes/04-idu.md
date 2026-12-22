@@ -2,13 +2,7 @@
 
 ## Introduction
 
-- Second stage: here **hardware meets software**
-- The instruction set shows up most directly in this stage: a new
-  instruction starts here, with a new opcode and new control signals
-- Tasks:
-  - **decode** the instruction into control signals for later stages
-  - **extend** the immediate to 32 bits
-  - **read** the register file (the write comes from Writeback)
+The second stage of the pipeline is where hardware meets software. The instruction set shows up most directly in this stage: every new instruction starts here, with a new opcode and new control signals. The instruction decode unit (IDU) has three tasks. It decodes the instruction into control signals for the later stages, it extends the immediate to 32 bits, and it reads the register file, while the write into the register file comes from Writeback. The interface of the IDU is summarized in the table below.
 
 | Group | Signals |
 |---|---|
@@ -19,9 +13,13 @@
 | Write port, from Writeback | `RegWriteW`, `RdW`, `ResultW` |
 | Stage outputs | operands, register numbers, `Funct3D`, control signals |
 
+The structure of the unit is shown in the figure below.
+
 ![The IDU: handshake logic and F/D pipeline registers, control decoder `idudec`, immediate extension `extend` and register file `regfile`.](img/idu.pdf)
 
 ## Handshake and pipeline registers
+
+The IDU is the first stage that uses the common skeleton introduced in the chapter on the pipeline. Its handshake logic is shown in the figure and code below.
 
 ![The handshake logic of the IDU.](img/idu-handshake.pdf){width=75%}
 
@@ -39,14 +37,11 @@
   flopenr #(32) pcplus4reg(.clk(clk), .reset(reset), .en(EnFD), .D(PCPlus4F), .Q(PCPlus4D));
 ```
 
-- `EnFD = 1`: **update** the F/D registers, `EnFD = 0`: **hold**
-- `ValidDReg`: delayed copy of `ValidF`. The label must move with the
-  instruction it labels: after the edge, `ValidF` already describes the next
-  instruction.
-- `PCSrcE`: the instruction in Decode is behind a taken branch, so it is
-  **flushed** by clearing `ValidD`
+When `EnFD` is 1, the F/D pipeline registers update, and when it is 0 they hold their values. The register `ValidDReg` is a delayed copy of `ValidF`. The label must move together with the instruction it labels, because after the clock edge `ValidF` already describes the next instruction. When `PCSrcE` is asserted, the instruction in Decode lies behind a taken branch, so it is flushed by clearing `ValidD`.
 
 ## Instruction fields
+
+The register numbers and the `funct3` field are taken directly from fixed positions of the instruction.
 
 ```systemverilog
   assign Rs1D    = InstrD[19:15];
@@ -59,22 +54,15 @@
 |---|---|---|---|---|---|---|
 | R-type | `funct7` | `rs2` | `rs1` | `funct3` | `rd` | `opcode` |
 
-- RISC-V keeps `rs1`, `rs2` and `rd` in the **same place** in every format:
-  the register file can be read before the instruction is fully decoded
+RISC-V keeps the fields `rs1`, `rs2` and `rd` in the same place in every instruction format. Thanks to this, the register file can be read before the instruction is fully decoded.
 
 ## Control decoder
 
-- Inputs: `opcode` (kind of instruction), `funct3` (which operation, branch
-  or size), `funct7[5]` (`add`/`sub`, `srl`/`sra`)
-- Outputs: control signals for
-  - the ALU: `ALUControlD`, `ALUSrcAD`, `ALUSrcBD`
-  - branches and jumps: `BranchD`, `JumpD`, `JalrD`
-  - memory: `MemWriteD`
-  - writeback: `RegWriteD`, `ResultSrcD`
-  - the extension unit: `ImmSrcD`
-- All encodings live in the package `hipv_pkg`, shared by Decode and Execute
+The control decoder takes three inputs. The `opcode` gives the kind of instruction, `funct3` selects the operation, the branch condition or the access size, and `funct7[5]` distinguishes `add` from `sub` and `srl` from `sra`. From them it produces the control signals for the ALU (`ALUControlD`, `ALUSrcAD`, `ALUSrcBD`), for branches and jumps (`BranchD`, `JumpD`, `JalrD`), for memory (`MemWriteD`), for writeback (`RegWriteD`, `ResultSrcD`) and for the extension unit (`ImmSrcD`). All encodings are defined in the package `hipv_pkg`, which is shared by Decode and Execute.
 
 ### Main decoder
+
+The main decoder produces all control signals except the exact ALU operation.
 
 ```systemverilog
   assign {RegWriteD, ImmSrcD, ALUSrcAD, ALUSrcBD, MemWriteD, ResultSrcD,
@@ -96,11 +84,11 @@
     endcase
 ```
 
-- One line per opcode sets **all** control signals at once: the table in
-  the code is the truth table of the decoder
-- Unknown opcodes (also `ecall`, `ebreak`, `fence`) decode as **nop**
+Each line of the `case` statement sets all control signals of one opcode at once, so the table in the code is in fact the truth table of the decoder. Unknown opcodes, including `ecall`, `ebreak` and `fence`, which HIPV does not implement, decode as a nop.
 
 ### ALU decoder
+
+The ALU decoder determines the exact ALU operation from `ALUOpD`, `funct3` and `funct7[5]`.
 
 ```systemverilog
   assign RtypeSubD = Funct7b5D & OpD[5];
@@ -120,10 +108,11 @@
     else ALUControlD = ALU_ADD;  // address and target computation
 ```
 
-- `sub` exists only as R-type: `addi` with bit 30 set is still `addi`,
-  hence `OpD[5]` in `RtypeSubD`
+The instruction `sub` exists only in the R-type format. An `addi` whose bit 30 happens to be set is still an `addi`, which is why `RtypeSubD` also checks `OpD[5]`, the bit that distinguishes R-type from I-type instructions.
 
 ## Immediate extension
+
+The extension unit collects the immediate bits, which are scattered across the instruction in different ways in each format, and sign-extends them to 32 bits.
 
 ```systemverilog
   always_comb
@@ -137,11 +126,11 @@
     endcase
 ```
 
-- Collect the scattered immediate bits, sign-extend to 32 bits
-- The sign bit is **always** `InstrD[31]`: sign extension can start early
-- B and J offsets are in units of 2 bytes, bit 0 is 0
+The sign bit is always `InstrD[31]`, regardless of the format, so the sign extension can start before the format is known. The offsets of B-type and J-type instructions are expressed in units of two bytes, so their bit 0 is always 0.
 
 ## Worked examples
+
+The table below shows the outputs of the decoder for three instructions.
 
 | Signal | `sub x3, x1, x2` | `addi x5, x5, 1` | `jal x1, 16` |
 |---|---|---|---|
@@ -156,11 +145,11 @@
 | `ALUControlD` | `ALU_SUB` | `ALU_ADD` | `ALU_ADD` (unused) |
 | `ImmExtD` | unused | `0x00000001` | `0x00000010` |
 
-- `sub` and `addi` share `ALUOpD`, `RtypeSubD` tells them apart
-- `jal`: the ALU is not needed, the **target adder** in Execute computes
-  `PC + imm`, the register gets `PC + 4`
+The instructions `sub` and `addi` share the same `ALUOpD`, and it is `RtypeSubD` that tells them apart. For `jal` the ALU is not needed at all. The target adder in Execute computes `PC + imm`, and the destination register receives `PC + 4`.
 
 ## Register file
+
+The register file holds the 32 general-purpose registers of RV32I.
 
 ```systemverilog
 module regfile (input  logic        clk, WE3,
@@ -179,10 +168,6 @@ module regfile (input  logic        clk, WE3,
 endmodule
 ```
 
-- `logic [31:0] RF[31:0]`: 32 entries of 32 bits, 1024 flip-flops
-  - width before the name, number of entries after it
-- `RF[A1]`: entry selected by a signal, a **32:1 multiplexer**
-- **Write**: synchronous, never to `x0`
-- **Read**: asynchronous, `x0` always reads 0
-- **Write-first**: a read of the register being written returns `WD3`.
-  This removes one data hazard without any extra logic in the pipeline.
+The declaration `logic [31:0] RF[31:0]` describes 32 entries of 32 bits each, 1024 flip-flops in total. The width is given before the name and the number of entries after it. Reading `RF[A1]` selects an entry with a signal, which synthesizes into a 32-to-1 multiplexer. Writes are synchronous and never go to `x0`. Reads are asynchronous, and `x0` always reads as 0.
+
+The read ports implement a write-first behavior: a read of the register that is being written in the same cycle returns the new value `WD3`. This removes one data hazard without any extra logic in the pipeline, as we will see in the chapter on hazards.

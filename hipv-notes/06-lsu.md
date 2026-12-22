@@ -2,12 +2,7 @@
 
 ## Introduction
 
-- Fourth stage, the **Memory stage**
-- Same building blocks as before: handshake, pipeline registers, FSM
-- Job: memory access for **loads and stores** over OBI
-  - unlike the IFU, it also **writes**
-  - every other instruction **passes through** in one cycle
-  - forwards its result **back to Execute**
+The fourth stage of the pipeline is the Memory stage, implemented by the load/store unit (LSU). It uses the same building blocks as the stages before it: a handshake, pipeline registers and an FSM. Its job is to access memory over OBI for loads and stores. Unlike the IFU, it also writes to memory. Every other instruction passes through the stage in one cycle. The LSU also forwards its result back to Execute. Its interface is summarized in the table below.
 
 | Group | Signals |
 |---|---|
@@ -21,6 +16,8 @@
 
 ## Handshake: hold the stage until memory is done
 
+The handshake of the LSU differs from that of the earlier stages in one respect: a load or store may not leave the stage before its memory transaction is complete.
+
 ```systemverilog
   assign MemOpM = MemWriteM | (ResultSrcM == RESULT_MEM);   // store or load
   assign ValidM = ValidMReg & (~MemOpM | DoneM);
@@ -28,21 +25,15 @@
   assign EnEM   = ValidE & ReadyM;
 ```
 
-- `ValidM`: a non-memory instruction is valid **at once**, a load or store
-  only when its transaction is **done**
-- `ReadyM = 0` while a load waits: Execute, Decode and Fetch **stall**
-  behind it by back-pressure, no central stall logic
+An instruction that does not access memory is valid at once, while a load or store becomes valid only when its transaction is done. While a load waits for its data, `ReadyM` is 0, so Execute, Decode and Fetch stall behind it through back-pressure. No central stall logic is needed.
 
 ## Controller `lsuctrl`
 
-- A transaction lasts **several cycles**, so the LSU must remember where it is
-- Simpler than `ifuctrl`: an instruction in M always completes, no discard
+A memory transaction lasts several cycles, so the LSU must remember where it is, which is the task of the controller `lsuctrl`. It is simpler than `ifuctrl`, because an instruction that has reached Memory always completes and never needs to be discarded. The controller has three states, shown in the figure below. In `IDLE` it moves to `WAIT_RESP` when the request is granted (`MemReqM & ObiGntM`). In `WAIT_RESP` it moves to `DONE` when the response arrives (`ObiRvalidM`). In `DONE` it returns to `IDLE` when Writeback accepts the instruction (`ReadyW`).
 
 ![The LSU controller.](img/lsuctrl-fsm.pdf){width=60%}
 
-- `IDLE`: `MemReqM & ObiGntM` goes to `WAIT_RESP`
-- `WAIT_RESP`: `ObiRvalidM` goes to `DONE`
-- `DONE`: `ReadyW` goes to `IDLE`
+The outputs of the controller are the OBI request, the signal that captures the read data, and the signal that marks the end of the transaction.
 
 ```systemverilog
   assign ObiReqM  = (State == IDLE) & MemReqM;        // Mealy
@@ -50,11 +41,13 @@
   assign DoneM    = (State == DONE);                  // Moore
 ```
 
+The figure below shows a load, an instruction that does not access memory and a store passing through the Memory stage. A load or store takes at least three cycles in this stage.
+
 ![A load, a non-memory instruction and a store in the Memory stage.](img/lsu_access.pdf)
 
-- A load or store takes at least **3 cycles** in M
-
 ## Address, byte enables, write data
+
+Memory is accessed in whole words. The byte enables tell the memory which of the four bytes of the word are meant, and a shift moves the write data into the correct byte lane.
 
 ```systemverilog
   assign AddrLsbM  = ALUResultM[1:0];
@@ -70,12 +63,11 @@
     endcase
 ```
 
-- Memory is accessed in **whole words**
-- **Byte enables** say which of the 4 bytes are meant, the **shift** puts the
-  data into the right lane
-- Misaligned accesses are not supported
+Misaligned accesses, for example a word access at an address that is not a multiple of four, are not supported.
 
 ## Load data
+
+On the read side, the word returned by memory is captured in a register, shifted so that the addressed byte or halfword is at the bottom, and then sign-extended or zero-extended according to the type of the load.
 
 ```systemverilog
   flopenr #(32) rawreg(.clk(clk), .reset(reset), .en(CaptureM), .D(ObiRdataM), .Q(ReadRawM));
@@ -93,6 +85,8 @@
 
 ![`lw` and `lb` from the same word at `0x400`.](img/lsu-load.pdf){width=85%}
 
+The table below follows a `lw` and a `lb` from the same word through these steps.
+
 | Signal | `lw x1, 0x400(x0)` | `lb x1, 0x402(x0)` |
 |---|---|---|
 | `ObiAddrM` | `0x400` | `0x400` |
@@ -104,10 +98,11 @@
 
 ## Forwarding and outputs
 
+Finally, the LSU produces the value it forwards to Execute and the register write signal for Writeback.
+
 ```systemverilog
   assign ForwardDataM = (ResultSrcM == RESULT_MEM) ? ReadDataM : ALUResultM;
   assign RegWriteM    = RegWriteMReg & ValidMReg;
 ```
 
-- `ForwardDataM`: the **real** result of M, load data for a load
-- `RegWriteM`: a bubble must never look like it writes a register
+The value `ForwardDataM` is the real result of the Memory stage, which for a load is the loaded data. The signal `RegWriteM` is qualified with the valid bit, because a bubble must never look as if it writes a register.

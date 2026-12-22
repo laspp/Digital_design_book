@@ -2,16 +2,11 @@
 
 ## Introduction
 
-- Before an instruction executes it must be **fetched** from memory
-- The **program counter** (PC) says which instruction to fetch
-- What the IFU needs:
-  - two registers: the PC and the fetched instruction
-  - an adder: `PC + 4`
-  - a multiplexer: next PC is sequential or a jump target
-  - a port to instruction memory (OBI)
-  - a controller that steers it all
+Before an instruction can execute, it must be fetched from memory, and the program counter (PC) says which instruction to fetch. The instruction fetch unit (IFU) is responsible for this task. It needs two registers, one for the PC and one for the fetched instruction, an adder that computes `PC + 4`, and a multiplexer that chooses whether the next PC is the sequential address or a jump target. It also needs a port to instruction memory, which in HIPV is an OBI port, and a controller that steers all these parts.
 
 ## Interface
+
+The interface of the IFU is summarized in the table below.
 
 | Group | Signals |
 |---|---|
@@ -20,25 +15,17 @@
 | Stage outputs | `InstrF`, `PCF`, `PCPlus4F` (out) |
 | Instruction memory (OBI) | `ObiReqF`, `ObiAddrF` (out), `ObiGntF`, `ObiRvalidF`, `ObiRdataF` (in) |
 
-- `ValidF`: the bits on `InstrF` are a fetched instruction, not leftovers
-- `ReadyD`: Decode can accept a new instruction
-- `PCSrcE`: 1 = jump or taken branch, a **one-cycle pulse** from Execute
-- `PCTargetE`: the 32-bit target address
-- `PCF`, `PCPlus4F` travel down the pipeline: branch targets, `jal`/`jalr`,
-  `auipc`
+The signal `ValidF` says that the bits on `InstrF` are a fetched instruction and not leftovers, and `ReadyD` says that Decode can accept a new instruction. The redirect from Execute consists of `PCSrcE`, a one-cycle pulse that equals 1 for a jump or a taken branch, and `PCTargetE`, the 32-bit target address. The outputs `PCF` and `PCPlus4F` travel down the pipeline together with the instruction, because later stages need them for branch targets, for `jal` and `jalr`, and for `auipc`.
 
 ![Handshake between the IFU and Decode. `I0` waits while Decode is busy and is transferred in cycle 6, where both signals are high.](img/ifu_handshake.pdf)
 
-**OBI read, simplified** (the full protocol follows in Part III)
-
-- **Address phase**: hold `ObiReqF` and `ObiAddrF` until `ObiGntF`
-- **Response phase**: `ObiRvalidF` marks the cycle in which `ObiRdataF`
-  holds the instruction, at least one cycle later
-- The memory decides when: both phases can take any number of cycles
+The OBI protocol is described in full in Part III. For now, a simplified view of a read is enough. In the address phase the IFU holds `ObiReqF` and `ObiAddrF` until the memory answers with `ObiGntF`. In the response phase, at least one cycle later, `ObiRvalidF` marks the cycle in which `ObiRdataF` holds the instruction. The memory decides when each phase ends, and both can take any number of cycles.
 
 ![Two read transactions on the instruction port.](img/ifu_obi.pdf)
 
 ## Datapath
+
+The datapath of the IFU, shown in the figure below, consists of the PC loop, the instruction register and the controller.
 
 ![The IFU: the PC loop (`pcmux`, `pcreg`, `pcadd4`), the instruction register (`instrreg`) and the controller (`ifuctrl`).](img/ifu.pdf){width=85%}
 
@@ -57,41 +44,27 @@
   assign ObiAddrF = PCF;
 ```
 
-- **PC loop**: `pcmux` selects the next PC, `pcreg` holds it (enable `PCEnF`)
-- **Instruction register**: `instrreg` (enable `InstrEnF`)
-- Reset value of the PC is `0x0000_0000`: the program starts there
+In the PC loop, `pcmux` selects the next PC and `pcreg` holds it, enabled by `PCEnF`. The instruction register `instrreg` is enabled by `InstrEnF`. The reset value of the PC is `0x0000_0000`, so the program starts at this address.
 
 ## The IFU controller
 
-- Three tasks:
-  1. drive the enables `PCEnF` and `InstrEnF`
-  2. issue memory requests, `ObiReqF`
-  3. tell Decode that an instruction is ready, `ValidF`
-- Why a controller at all?
-  - a fetch takes **several cycles**: it must watch `ObiGntF` and `ObiRvalidF`
-  - a **jump** restarts the fetch and may make an instruction in flight useless
-  - Decode may **not be ready**: freeze until it is
+The controller has three tasks. It drives the enables `PCEnF` and `InstrEnF`, it issues memory requests with `ObiReqF`, and it tells Decode with `ValidF` that an instruction is ready. A controller is needed because a fetch takes several cycles, during which the IFU must watch `ObiGntF` and `ObiRvalidF`. A jump restarts the fetch and may make an instruction that is already in flight useless. Finally, Decode may not be ready, in which case the IFU must freeze until it is.
 
 ### States
 
-![The IFU controller as a state diagram.](img/ifuctrl-fsm.pdf){width=60%}
+The controller has three states, shown in the state diagram below. In `REQUEST` it issues the fetch and waits for the grant. In `WAIT_RESP` it waits for the instruction to arrive. In `DONE` it holds the instruction until Decode takes it.
 
-- `REQUEST`: issue the fetch, wait for the grant
-- `WAIT_RESP`: wait for the instruction to arrive
-- `DONE`: hold the instruction until Decode takes it
+![The IFU controller as a state diagram.](img/ifuctrl-fsm.pdf){width=60%}
 
 ### The discard flag
 
-- Problem: a jump arrives while a request is **granted but not answered**
-  - the response *will* come and it holds the **wrong** instruction
-  - `PCSrcE` lasts one cycle, the response may come many cycles later
-- Solution: remember it in a flag, `DiscardF`
-  - **set** on `PCSrcE` while a transaction is outstanding
-  - **cleared** when the stale response arrives and is dropped
+One situation needs special care: a jump that arrives while a request has been granted but not yet answered. The response will come, and it will hold the wrong instruction. The signal `PCSrcE` lasts only one cycle, while the response may come many cycles later, so the controller must remember the jump. It does so in a flag, `DiscardF`, which is set on `PCSrcE` while a transaction is outstanding and cleared when the stale response arrives and is dropped. The ASM chart below shows how the flag is updated.
 
 ![ASM chart of the IFU controller, with the updates of `DiscardF`.](img/ifuctrl-asm.pdf){width=80%}
 
 ### The controller in SystemVerilog
+
+The controller is written as an FSM with an `always_comb` block for the next state and continuous assignments for the outputs.
 
 ```systemverilog
   always_comb begin
@@ -115,9 +88,7 @@
   assign ValidF   = (State == DONE) & ~PCSrcE;
 ```
 
-- `InstrEnF`: store the instruction only if it is not stale
-- `ValidF`: never offer an instruction in the cycle of a jump
-- `PCEnF`: advance the PC when Decode takes the instruction, or on a jump
+The output `ObiReqF` is a Moore output, which depends only on the state, while the others are Mealy outputs. The signal `InstrEnF` stores the instruction only if it is not stale. The signal `ValidF` never offers an instruction in the cycle of a jump. The signal `PCEnF` advances the PC when Decode takes the instruction or when a jump occurs. The two figures below show an ordinary fetch and a redirect during an outstanding transaction.
 
 ![Two fetches. `PCEnF` rises only when Decode takes the instruction.](img/ifu_fetch.pdf)
 
@@ -125,7 +96,4 @@
 
 ## Summary
 
-- Datapath: PC loop and instruction register from generic blocks
-- Controller: 3 states and 1 discard flag
-- At most **one instruction every 3 cycles**, even with an ideal memory.
-  A deliberate simplification: correct first, fast later.
+The datapath of the IFU consists of the PC loop and the instruction register, both built from generic blocks, and its controller needs only three states and one discard flag. With this design the IFU fetches at most one instruction every three cycles, even with an ideal memory. This is a deliberate simplification: we make the core correct first and fast later.

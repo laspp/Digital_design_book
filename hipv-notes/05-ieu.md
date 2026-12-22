@@ -2,14 +2,7 @@
 
 ## Introduction
 
-- Execute is the **heart of the CPU**: here the instruction does its work
-- Everything before it prepares operands, everything after it stores results
-- Every operation finishes in **one cycle**
-- Executed here:
-  - arithmetic and logic: `add`, `sub`, `and`, `or`, `xor`, shifts, compares
-  - immediates: `addi`, ..., `lui`, `auipc`
-  - addresses of loads and stores: `rs1 + imm`
-  - branches `beq` ... `bgeu`, jumps `jal`, `jalr`
+Execute is the heart of the CPU, the stage in which the instruction does its work. Everything before it prepares the operands, and everything after it stores the results. In HIPV every operation in Execute finishes in one cycle. The stage executes arithmetic and logic instructions, such as `add`, `sub`, `and`, `or`, `xor`, shifts and comparisons, their immediate variants, including `lui` and `auipc`, the address computation `rs1 + imm` of loads and stores, the branches from `beq` to `bgeu`, and the jumps `jal` and `jalr`. The interface of the integer execution unit (IEU) is summarized in the table below.
 
 | Group | Signals |
 |---|---|
@@ -24,6 +17,8 @@
 
 ## Handshake
 
+The handshake of the IEU follows the same skeleton as Decode, and the D/E registers are loaded on `EnDE`. The only exception are the two operand registers, which are described below under refreshing the operands.
+
 ```systemverilog
   assign ReadyE = ~ValidEReg | ReadyM;
   assign EnDE   = ValidD & ReadyE;
@@ -34,10 +29,9 @@
     else if (ReadyE) ValidEReg <= ValidD;
 ```
 
-- Same skeleton as Decode, the D/E registers are loaded on `EnDE`
-- Exception: the two operand registers (see *refresh* below)
-
 ## Forwarding
+
+An instruction in Execute may need a value that an earlier instruction has computed but not yet written into the register file. Instead of waiting, the IEU takes the value directly from a later stage. This is called forwarding. The hazard unit, described in a later chapter, drives the select signals `ForwardAE` and `ForwardBE`, and two multiplexers choose the value of each operand.
 
 ![Forwarding for operand A. The hazard unit drives `ForwardAE`, `fwdamux` selects the value.](img/forwarding.pdf){width=80%}
 
@@ -52,12 +46,14 @@
 | `01` | `FWD_WB` | `ResultW`, from Writeback |
 | `10` | `FWD_MEM` | `ForwardDataM`, from Memory |
 
-**Why two sources?**
+Two forwarding sources are needed because the producer of a value can be at two different distances from its consumer. When the consumer immediately follows the producer, the producer is in Memory while the consumer is in Execute, so the value is taken from Memory.
 
 ```
 add  x1, x2, x3      # producer
 sub  x4, x1, x3      # distance 1: add is in M when sub is in E -> FWD_MEM
 ```
+
+When one instruction lies between them, the producer is already in Writeback, so the value is taken from Writeback.
 
 ```
 add  x1, x2, x3      # producer
@@ -65,15 +61,11 @@ addi x5, x5, 1
 sub  x4, x1, x3      # distance 2: add is in W when sub is in E -> FWD_WB
 ```
 
-- Distance 3: the write-first register file is enough
+At a distance of three instructions, the producer writes the register file in the same cycle in which the consumer reads it in Decode, and the write-first register file is enough.
 
 ### Refreshing the operands
 
-- An instruction can **wait** in Execute when Memory is not ready
-- Meanwhile its producer can **leave** Writeback and is no longer forwarded
-- `RD1E` was read in Decode **before** the producer wrote it: stale
-- So while the instruction waits, the operand register is **reloaded** with
-  the forwarded value in every cycle
+Forwarding alone is not quite enough in a pipeline with a handshake. An instruction can wait in Execute when Memory is not ready. Meanwhile its producer can leave Writeback, after which its value is no longer forwarded. The value `RD1E`, read in Decode before the producer wrote it, is then stale. To avoid this, the operand register is reloaded with the forwarded value in every cycle while the instruction waits.
 
 ```systemverilog
   assign HoldE = ValidEReg & ~ReadyM;
@@ -90,17 +82,19 @@ sub  x4, x1, x3      # distance 2: add is in W when sub is in E -> FWD_WB
 
 ![The refresh loop for operand A.](img/holde.pdf){width=75%}
 
-- The last forwarded value before the producer leaves is **kept**
-- Example: `lw x5,0(x10)`, `addi x1,x0,77`, `sw x5,4(x10)`, `add x3,x1,x0`.
-  The `add` waits behind the slow `sw` and sees `x1` in W for one cycle only.
+In this way the last forwarded value before the producer leaves the pipeline is kept. As an example, consider the sequence `lw x5,0(x10)`, `addi x1,x0,77`, `sw x5,4(x10)`, `add x3,x1,x0`. The `add` waits behind the slow `sw` and sees `x1` in Writeback for one cycle only. Without the refresh it would use the stale value read in Decode.
 
 ## ALU
+
+The first operand of the ALU is selected according to the table below. Besides the register `rs1`, it can be the PC or zero, which allows `lui` and `auipc` to reuse the adder of the ALU.
 
 | `ALUSrcAE` | `SrcAE` | Example |
 |---|---|---|
 | `SRCA_RF` | `FwdAE` (`rs1`) | `add`, `lw` |
 | `SRCA_PC` | `PCE` | `auipc x5, 0x12` gives `PC + 0x12000` |
 | `SRCA_ZERO` | 0 | `lui x5, 0x12` gives `0x12000` |
+
+The ALU itself is purely combinational and implements ten operations.
 
 ```systemverilog
   always_comb
@@ -119,10 +113,9 @@ sub  x4, x1, x3      # distance 2: add is in W when sub is in E -> FWD_WB
     endcase
 ```
 
-- Ten operations, purely combinational
-- `lui` and `auipc` reuse the adder by choosing operand A
-
 ## Jump mechanism
+
+Branches and jumps are resolved in Execute as well. The branch comparator `branchcmp` is separate from the ALU, so the ALU remains free, and the adder `targetadd` computes the target `PC + imm`. For `jalr` the target is `(rs1 + imm) & ~1`, computed by the ALU.
 
 ```systemverilog
   always_comb                                  // branchcmp
@@ -143,7 +136,4 @@ sub  x4, x1, x3      # distance 2: add is in W when sub is in E -> FWD_WB
   assign PCSrcE = ValidEReg & ReadyM & (JumpE | JalrE | (BranchE & TakenE));
 ```
 
-- `branchcmp` is separate from the ALU, `targetadd` computes `PC + imm`
-- `jalr`: target `(rs1 + imm) & ~1` from the ALU
-- `PCSrcE` fires **once**, in the cycle a valid branch or jump **leaves**
-  Execute (`ReadyM`). A bubble never redirects.
+The redirect signal `PCSrcE` fires exactly once, in the cycle in which a valid branch or jump leaves Execute, that is when `ReadyM` is asserted. A bubble never redirects the pipeline.

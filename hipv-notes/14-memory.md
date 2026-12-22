@@ -2,18 +2,17 @@
 
 ## Describing a RAM
 
-- **Depth** (`2**ADDR_WIDTH` words), **width** (`DATA_WIDTH`), **ports**
-- **Read timing**: synchronous or asynchronous (writes are always synchronous)
-- **Read during write**: what a port returns when it writes the same address
-- HIPV memory: 16 384 words of 32 bits, 2 ports, synchronous read
+A RAM is described by its depth, `2**ADDR_WIDTH` words, its width, `DATA_WIDTH`, and its number of ports. Two further properties matter. Read timing tells whether reads are synchronous or asynchronous, while writes are always synchronous. Read-during-write behavior tells what a port returns when it writes and reads the same address in the same cycle. The memory of HIPV has 16 384 words of 32 bits, two ports and a synchronous read. In SystemVerilog the storage is declared as an array.
 
 ```systemverilog
   logic [DATA_WIDTH-1:0] mem [0:2**ADDR_WIDTH-1];
 ```
 
-- Synthesis **recognizes** the pattern and chooses the hardware: **inference**
+We do not instantiate memory primitives directly. Synthesis recognizes the pattern in the code and chooses the hardware that implements it, which is called inference.
 
 ## Storage in an FPGA
+
+An FPGA offers three kinds of storage, compared in the table below.
 
 | | Flip-flops | Distributed RAM | Block RAM |
 |---|---|---|---|
@@ -23,12 +22,11 @@
 | Ports | unlimited reads | 1 write, few reads | 2 |
 | xc7a100t | 126 800 | up to 1 188 Kb | 135 x 36 Kb |
 
-- Read timing decides first, size second:
-  - register file (32 x 32, two async reads): distributed RAM or flip-flops
-  - pipeline registers: flip-flops
-  - main memory (64 KiB): block RAM, 16 x RAMB36
+When choosing among them, read timing decides first and size second. The register file, 32 words of 32 bits with two asynchronous reads, goes into distributed RAM or flip-flops. Pipeline registers are flip-flops. The main memory of 64 KiB goes into block RAM, where it occupies 16 RAMB36 blocks.
 
 ## Inferring block RAM
+
+To be inferred as block RAM, a memory must have a registered read, no reset on the array and at most two ports.
 
 ```systemverilog
     always_ff @(posedge clock) begin
@@ -37,12 +35,15 @@
     end
 ```
 
-- Registered read, **no reset** on the array, at most **two** ports
-- Both assignments nonblocking: the read sees the old word, **read-first**
+Both assignments are nonblocking, so the read sees the old word at the address being written. This behavior is called read-first.
 
 ![Read-first behaviour of a single port.](img/bram_read_first.pdf)
 
+The figure below shows the three common organizations of a RAM: single-port, simple dual-port and true dual-port.
+
 ![Single-port, simple dual-port and true dual-port RAM.](img/ram-primitives.pdf){width=85%}
+
+A true dual-port RAM has two complete ports on one array, each described by its own process.
 
 ```systemverilog
     always_ff @(posedge clock) begin     // port A
@@ -57,13 +58,11 @@
     initial if (INIT_FILE != "") $readmemh(INIT_FILE, mem);
 ```
 
-- **True dual-port**: two complete ports on one array
-- Both ports writing the same address: undefined, the design avoids it
-- `$readmemh`: contents go into the **bitstream**, the FPGA starts with the
-  program already in memory. Simulation reads the same file.
-- An `assign dataout = mem[addr]` (asynchronous read) **cannot** be block RAM
+If both ports write the same address in the same cycle, the result is undefined, so the design must avoid it. The call `$readmemh` loads the initial contents from a file. In the FPGA these contents go into the bitstream, so the FPGA starts with the program already in memory, and the simulation reads the same file. Note that a memory with an asynchronous read, such as `assign dataout = mem[addr]`, cannot be implemented in block RAM.
 
 ## One RAM, two windows
+
+The core needs to fetch instructions and access data at the same time. The table below shows how well each RAM organization supports this.
 
 | Primitive | Verdict |
 |---|---|
@@ -71,24 +70,15 @@
 | simple dual-port | one read port: a load and a fetch collide |
 | true dual-port | **used**: fetch on port A, load/store on port B |
 
+HIPV therefore uses a single true dual-port RAM, shown in the figure below. The IMEM window at `0x0000_0000` reaches it through port A, and the DMEM window at `0x1000_0000` through port B.
+
 ![The unified memory `obi_ram`: one true dual-port RAM behind two OBI slave ports.](img/obi-ram.pdf){width=80%}
 
-- IMEM `0x0000_0000` through port A, DMEM `0x1000_0000` through port B
-- Both use `ObiAddr[15:2]`: same offset means the **same word**
-- **Von Neumann** (one image, `lw` reads constants in code), yet fetch and
-  data run **in parallel**
-- The IFU never writes, so two writes to one word cannot collide
+Both windows use `ObiAddr[15:2]` as the word address, so the same offset in either window refers to the same word. The memory is thus a von Neumann memory, with a single image in which a `lw` can read constants stored in the code, and yet fetches and data accesses run in parallel. Because the IFU never writes, two writes to the same word can never collide.
 
 ## The OBI port controller `obi_ram_port`
 
-- Sits between the bus and one raw RAM port
-- Needs a state machine, unlike the peripherals: a byte store takes **two**
-  RAM cycles
-- **Read-modify-write** for `sb`, `sh` (the RAM primitive has one write
-  enable per word):
-  1. read the old word
-  2. merge: `(old & ~mask) | (new & mask)`
-  3. write it back
+Between the bus and each raw RAM port sits the port controller `obi_ram_port`. Unlike the peripherals, it needs a state machine, because a byte store takes two RAM cycles. The RAM primitive has only one write enable per word, so `sb` and `sh` are implemented as a read-modify-write. The controller reads the old word, merges the new bytes into it with `(old & ~mask) | (new & mask)` and writes the result back.
 
 ![ASM chart of `obi_ram_port`.](img/obi-ram-port-asm.pdf){width=80%}
 
@@ -120,6 +110,8 @@
 
 ![A load, a word store and a byte store.](img/ram_port_timing.pdf)
 
+As a result, word accesses and sub-word stores take different times, as the table below shows.
+
 | Access | Response after grant |
 |---|---|
 | `lw`, `sw` | 1 cycle |
@@ -127,16 +119,13 @@
 
 ## From program to bitstream
 
+The program is compiled into an ELF file, converted into a raw binary and then into a memory image with one hexadecimal word per line.
+
 ```sh
 riscv32-unknown-elf-objcopy -O binary prog.elf prog.bin
 python3 scripts/mkmem.py --bin prog.bin -o mem_init.hex --words 16384
 ```
 
-- `mkmem.py`: one hex word per line, padded, refuses an image that does not fit
-- `obi_ram #(.INIT_FILE("mem_init.hex"))`: 16 x RAMB36 in TDP mode
+The script `mkmem.py` writes one word per line, pads the image to the size of the memory and refuses an image that does not fit. The memory is then instantiated as `obi_ram #(.INIT_FILE("mem_init.hex"))`, which synthesis maps to 16 RAMB36 blocks in true dual-port mode.
 
-**Known simplifications** (and project ideas)
-
-- `sb`, `sh` cost an extra cycle: use the byte write enables of the BRAM
-- one access per two cycles per port
-- no protection: a program can overwrite its own code
+The memory has a few known simplifications. Byte and halfword stores cost an extra cycle, which could be avoided by using the byte write enables of the block RAM. Each port handles at most one access every two cycles. There is no memory protection, so a program can overwrite its own code.

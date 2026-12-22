@@ -2,42 +2,26 @@
 
 ## The contract with the crossbar
 
-- **One response per accepted request**, also for writes
-  - the LSU waits for `rvalid` on a store, without it the core hangs
-- **Capture the address** at the handshake: `ObiAddr` is valid only in the
-  address phase
-- **`gnt` does not depend on `req`**
-- Responses **in order**, one at a time
-- Our subset: no `rready`, no `err`
+Every peripheral connected to the crossbar must respect a contract. It must give exactly one response for every accepted request, including writes. The LSU waits for `rvalid` on a store, and without it the core hangs. It must capture the address at the handshake, because `ObiAddr` is valid only in the address phase. Its `gnt` must not depend on `req`. Its responses must come in order, one at a time. Finally, in the subset of OBI used by HIPV there is no `rready` and no `err`.
 
 ## Four parts of a peripheral
 
+A peripheral consists of four parts, shown in the figure below. The custom logic is what the device actually does, such as counting, sending bytes or driving pins. The register map defines the registers and their offsets, which is the view of the device that software has. The OBI slave interface, the wrapper, accepts requests and responds to them. It contains a write decoder, which produces one enable per register, and a read multiplexer. The last part is the driver, a set of C functions that load and store the registers.
+
 ![Anatomy of an OBI slave peripheral.](img/obi-slave-anatomy.pdf)
 
-1. **Custom logic**: what the device does (counter, UART, pins)
-2. **Register map**: registers and their offsets, the software view
-3. **OBI slave interface** (the *wrapper*): accept and respond, a **write
-   decoder** (one enable per register) and a **read mux**
-4. **Driver**: C functions that load and store the registers
-
-- No state machine in the HIPV peripherals:
-  - every access takes **one cycle**, `ObiGnt = 1`
-  - `ObiRvalid` = accepted request delayed by one flip-flop
-  - **write** in the address phase, **read** in the response phase
-- (The FPRO slaves of earlier years had an ADDR/RESP FSM with `gnt = 0` in
-  RESP. Simpler without, and back-to-back accesses are possible.)
+The HIPV peripherals need no state machine in their slave interface. Every access takes one cycle, so `ObiGnt` is permanently 1, and `ObiRvalid` is simply the accepted request delayed by one flip-flop. Writes take effect in the address phase, and reads are answered in the response phase. The FPro slaves of earlier years had an FSM with an address and a response state, in which `gnt` was 0. The interface is simpler without it, and back-to-back accesses become possible.
 
 ## GPIO: the base example
 
-- Two independent groups of pins: `GpioOut` (8 LEDs), `GpioIn` (8 switches)
-- No custom logic, just two registers. Base `0x2000_2000`.
+The GPIO has two independent groups of pins, `GpioOut`, connected to eight LEDs, and `GpioIn`, connected to eight switches. It has no custom logic, only two registers, and its base address is `0x2000_2000`.
 
 | Offset | Name | Access | Function |
 |---|---|---|---|
 | `0x00` | `GPO` | RW | drives `GpioOut`, reads back |
 | `0x04` | `GPI` | RO | the `GpioIn` pins, registered |
 
-- Register index = `ObiAddr[6:2]`, upper bits already decoded by the crossbar
+The register index is given by `ObiAddr[6:2]`, since the upper bits of the address have already been decoded by the crossbar. The module has an OBI slave port and the pins.
 
 ```systemverilog
 module gpio #(parameter NUM_IN = 8, parameter NUM_OUT = 8) (
@@ -54,7 +38,7 @@ module gpio #(parameter NUM_IN = 8, parameter NUM_OUT = 8) (
   output logic [NUM_OUT-1:0] GpioOut);
 ```
 
-**OBI slave interface** (identical in every peripheral)
+The OBI slave interface is identical in every peripheral. It grants every request, delays the accepted request by one cycle to produce `ObiRvalid`, and captures the write flag and the register index for the response phase.
 
 ```systemverilog
   assign ObiGnt = 1'b1;
@@ -65,7 +49,7 @@ module gpio #(parameter NUM_IN = 8, parameter NUM_OUT = 8) (
   flopenr #(5) addrreg (.clk(clk), .reset(reset), .en(Accept), .D(ObiAddr[6:2]), .Q(AddrQ));
 ```
 
-**Write path and read path**
+The write path and the read path complete the GPIO.
 
 ```systemverilog
   assign ByteMask = {{8{ObiBe[3]}}, {8{ObiBe[2]}}, {8{ObiBe[1]}}, {8{ObiBe[0]}}};
@@ -86,14 +70,13 @@ module gpio #(parameter NUM_IN = 8, parameter NUM_OUT = 8) (
   end
 ```
 
-- Write decoder: handshake **and** write **and** index
-- Input pins are registered: stable during the response, and the first step
-  towards a synchronizer (the switches are asynchronous to `clk`)
-- Read mux uses the **captured** `AddrQ`, zero when there is no read response
+The write decoder combines the handshake, the write flag and the register index. The input pins are registered, which keeps them stable during the response and is the first step towards a synchronizer, because the switches are asynchronous to `clk`. The read multiplexer uses the captured index `AddrQ`, and it outputs zero when there is no read response.
 
 ![The GPIO in a write and a read.](img/gpio_access.pdf)
 
 ![The complete GPIO.](img/gpio-slave.pdf){width=85%}
+
+The driver of the GPIO consists of two one-line functions.
 
 ```c
 #define GPIO_OUT    REG32(GPIO_BASE + 0x00)
@@ -104,9 +87,7 @@ static inline uint32_t gpio_read_in(void)         { return GPIO_IN; }
 
 ## Timer: more registers and a counter
 
-- Same OBI interface, line for line. Base `0x2000_1000`.
-- New: custom logic (64-bit counter, comparator), read-only registers wider
-  than a word, an output `Overflow`
+The timer uses the same OBI interface, line for line, and its base address is `0x2000_1000`. What is new is the custom logic, a 64-bit counter with a comparator, read-only registers that together are wider than a word, and an output, `Overflow`. Its register map is given in the table below.
 
 | Offset | Name | Access | Function |
 |---|---|---|---|
@@ -127,12 +108,9 @@ static inline uint32_t gpio_read_in(void)         { return GPIO_IN; }
 
 ![The timer peripheral.](img/timer-slave.pdf){width=85%}
 
-- No write enable for `COUNT_*`: read-only by construction, writes are
-  accepted and answered, but ignored
-- `Overflow` is a **level**: compare registers reset to 0, so set the compare
-  **before** enabling
+The `COUNT` registers have no write enable, so they are read-only by construction: writes to them are accepted and answered, but ignored. The output `Overflow` is a level, not a pulse. Because the compare registers reset to 0, software must set the compare value before enabling the counter.
 
-**Reading a 64-bit counter with a 32-bit core**
+Reading a 64-bit counter with a 32-bit core requires care. The two halves are read with two loads in two different cycles, and the low word may wrap around in between, which would give an error of $2^{32}$. The driver therefore reads the high word twice and repeats the read of the low word if the high word changed.
 
 ```c
 uint64_t timer_get(void)
@@ -148,30 +126,19 @@ uint64_t timer_get(void)
 }
 ```
 
-- Two loads, two different cycles: the low word may wrap in between, an
-  error of $2^{32}$
-- Alternative in hardware: latch `COUNT_HI` when `COUNT_LO` is read
+An alternative solution in hardware is to latch `COUNT_HI` whenever `COUNT_LO` is read.
 
 ## UART: a peripheral that takes time
 
-- GPIO and timer: a register access **is** the operation
-- UART: one byte at 19200 baud takes about 0.5 ms, **26 000** cycles at 50 MHz
-- What if software writes faster than the line? What if a byte arrives and
-  nobody reads it? Answer: **buffers** and a **status register**
-- Base `0x2000_0000`
+For the GPIO and the timer, a register access is the whole operation. The UART is different. Sending one byte at 19200 baud takes about 0.5 ms, which is some 26 000 cycles at 50 MHz. This raises two questions: what happens if software writes faster than the line can send, and what happens if a byte arrives and nobody reads it? The answer is buffers and a status register. The base address of the UART is `0x2000_0000`.
 
 ![One 8N1 frame, the byte `0x41`.](img/uart_frame.pdf)
 
-- Line idles high. **8N1**: start bit 0, 8 data bits LSB first, stop bit 1
-- `SPEED = f_clk / baud`, rounded to a multiple of 16 (receiver oversamples
-  16 times): 50 MHz, 19200 baud gives 2592
+The line idles high. The frame format is 8N1: a start bit 0, eight data bits with the least significant bit first, and a stop bit 1. The register `SPEED` holds f_clk / baud, rounded to a multiple of 16, because the receiver oversamples each bit 16 times. At 50 MHz and 19200 baud this gives 2592.
 
 ![Inside `uarttx`: baud generator, shift register and control FSM.](img/uarttx.pdf){width=85%}
 
-- Transmitter and receiver come from the lab, reused unchanged
-- Receiver: waits for the falling edge, then 8 ticks to the middle of the
-  start bit, then every 16 ticks to the middle of each data bit. Sampling
-  in the middle gives the most tolerance to clock mismatch.
+The transmitter and the receiver come from the lab and are reused unchanged. The receiver waits for the falling edge of the start bit, then counts 8 ticks to reach the middle of the start bit, and then 16 ticks to reach the middle of each data bit. Sampling in the middle of each bit gives the most tolerance to a mismatch between the clocks of the transmitter and the receiver. The register map of the UART is given in the table below.
 
 | Offset | Name | Access | Function |
 |---|---|---|---|
@@ -182,6 +149,8 @@ uint64_t timer_get(void)
 | `0x10` | `STATUS` | RO | bit 1 RX available, bit 0 TX empty |
 
 ![The UART peripheral.](img/uart-slave.pdf)
+
+The two buffers of the UART are one-word buffers with a full flag, taken from the FPro UART.
 
 ```systemverilog
   interface_circuit #(.DATA_WIDTH(32)) txbuf(          // filled by the bus
@@ -197,31 +166,26 @@ uint64_t timer_get(void)
 
 ![The buffers sit on the boundary between the fast bus side and the slow serial side.](img/uart-buffers.pdf){width=85%}
 
-- One-word buffer + full flag, taken from the FPRO UART
-- TX: producer = bus, consumer = transmitter. RX: producer = receiver,
-  consumer = bus
-- The bus never waits for the line: one-cycle accesses, software polls `STATUS`
+In the TX buffer the producer is the bus and the consumer is the transmitter, while in the RX buffer the producer is the receiver and the consumer is the bus. Thanks to the buffers, the bus never waits for the line. Every access takes one cycle, and software polls the `STATUS` register to know when it can write or read.
 
 ![The TX buffer at work.](img/uart_tx_buffer.pdf)
 
 ![The RX buffer at work.](img/uart_rx_buffer.pdf)
 
-**Two subtle points**
+Two details of the UART are subtle.
 
 ```systemverilog
   assign RdRx = ObiRvalid & ~WeQ & (AddrQ == RXREG);   // pop in the response phase
   flopenr #(1) txstartreg(.clk(clk), .reset(reset), .en(1'b1), .D(WrTx), .Q(TxStartQ));
 ```
 
-- **Pop in the response phase**: a byte arriving in the address-phase cycle
-  would otherwise replace the byte being read, and be read twice.
-  Rule: a read side effect goes with the **data**, not with the request.
-- **Start the transmitter one cycle late**: buffer and transmitter both load
-  at the same edge, so with `tx_start = WrTx` the transmitter sent the
-  **old** buffer value. Found by the unit testbench. Two registers on the
-  same edge cannot pass data to each other.
+The first is that the RX buffer is popped in the response phase. If it were popped in the address phase, a byte arriving in that same cycle would replace the byte being read, and would then be read a second time. The general rule is that a side effect of a read belongs with the data, not with the request.
+
+The second is that the transmitter is started one cycle late. The buffer and the transmitter both load at the same clock edge, so with `tx_start = WrTx` the transmitter sent the old value of the buffer. This bug was found by the unit testbench, and it illustrates a general rule: two registers that load on the same edge cannot pass data to each other.
 
 ![Why `tx_start` is delayed.](img/uart_txstart.pdf)
+
+The driver functions wait for the corresponding status bit and then access the data register.
 
 ```c
 void uart_putc(char c)
@@ -239,11 +203,11 @@ char uart_getc(void)
 }
 ```
 
-- FPRO UART: `gnt = 0` while full, a store **stalls the core** (and every
-  master waiting for that slave). HIPV UART: always `gnt = 1`, software
-  polls. Both are legal OBI.
+The FPro UART solved the same problem differently. It kept `gnt` at 0 while its buffer was full, so a store stalled the core, and with it every master waiting for that slave. The HIPV UART always grants and leaves the waiting to software. Both approaches are legal OBI.
 
 ## Adding a new slave
+
+Adding a new slave to the SoC takes five steps, listed in the table below.
 
 | Step | File | Change |
 |---|---|---|
@@ -253,7 +217,7 @@ char uart_getc(void)
 | 4 | `rtl/top/hipv_soc.sv` | the instance, at its slot |
 | 5 | `sw/bsp/hipv.h` | register map for software |
 
-- `obi_xbar` needs **no change**, it grows with `NUM_SLAVES`
+The crossbar `obi_xbar` needs no change, since it grows with `NUM_SLAVES`. The most common mistakes made when adding a slave, and the symptoms they cause, are collected in the table below.
 
 | Symptom | Cause |
 |---|---|
