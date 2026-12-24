@@ -1,0 +1,1522 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.7.31">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>19&nbsp; Timing – Designing a RISC-V SoC</title>
+<style>
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../references.html" rel="next">
+<link href="../chapters/09-cocotb-verification.html" rel="prev">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-e1a5c8363afafaef2c763b6775fbf3ca.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-8ef56b68f8fa1e9d2ba328e99e439f80.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-e1a5c8363afafaef2c763b6775fbf3ca.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-cc30ecb4b7ec97365b05cf0026bfdf4b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-35191132f3498e878ee8f19bb70ea765.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-cc30ecb4b7ec97365b05cf0026bfdf4b.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<script id="quarto-search-options" type="application/json">{
+  "location": "sidebar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "start",
+  "type": "textbox",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN") {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+</head>
+
+<body class="nav-sidebar floating quarto-light"><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+      // Hack to workaround the fact that safari doesn't
+      // properly recolor the scrollbar when toggling (#1455)
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        window.scrollTo(0, 1);
+        setTimeout(() => {
+          window.scrollTo(0, 0);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = false;
+    const queryPrefersDark = window.matchMedia('(prefers-color-scheme: dark)');
+    const darkModeDefault = queryPrefersDark.matches;
+      document.querySelector('link#quarto-text-highlighting-styles.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+      document.querySelector('link#quarto-bootstrap.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    queryPrefersDark.addEventListener("change", e => {
+      if(window.localStorage.getItem("quarto-color-scheme") !== null)
+        return;
+      const alternate = e.matches
+      toggleColorMode(alternate);
+      localAlternateSentinel = e.matches ? 'alternate' : 'default'; // this is used alongside local storage!
+      toggleGiscusIfUsed(alternate, darkModeDefault);
+    });
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../chapters/10-timing.html"><span class="chapter-number">19</span>&nbsp; <span class="chapter-title">Timing</span></a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+      <button type="button" class="btn quarto-search-button" aria-label="Search" onclick="window.quartoOpenSearch();">
+        <i class="bi bi-search"></i>
+      </button>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto">
+    <div class="pt-lg-2 mt-2 text-left sidebar-header">
+    <div class="sidebar-title mb-0 py-0">
+      <a href="../">Designing a RISC-V SoC</a> 
+        <div class="sidebar-tools-main">
+    <a href="../Designing-a-RISC-V-SoC.pdf" title="Download PDF" class="quarto-navigation-tool px-1" aria-label="Download PDF"><i class="bi bi-file-pdf"></i></a>
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+    </div>
+      </div>
+        <div class="mt-2 flex-shrink-0 align-items-center">
+        <div class="sidebar-search">
+        <div id="quarto-search" class="" title="Search"></div>
+        </div>
+        </div>
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Preface</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/00-digital-design-intro.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">Introduction to Digital Design</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/01-digital-ic-basics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">2</span>&nbsp; <span class="chapter-title">Basics of Digital Integrated Circuits</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/03-fpga-basics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">FPGA Fundamentals</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/04-sv-basics.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">4</span>&nbsp; <span class="chapter-title">SystemVerilog Basics</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/05-sv-design.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">5</span>&nbsp; <span class="chapter-title">Designing with SystemVerilog</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/05b-fsm.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">6</span>&nbsp; <span class="chapter-title">Finite State Machines</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/06-pipeline-structure.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">7</span>&nbsp; <span class="chapter-title">Five-Stage Pipeline — Structure</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/06b-ifu.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">8</span>&nbsp; <span class="chapter-title">Instruction fetch unit</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/06c-idu.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">9</span>&nbsp; <span class="chapter-title">Instruction decode unit</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/06d-ieu.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">10</span>&nbsp; <span class="chapter-title">Integer execution unit</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/06e-lsu.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">11</span>&nbsp; <span class="chapter-title">Load/store unit</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/06f-wbu.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">12</span>&nbsp; <span class="chapter-title">Writeback unit</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/07-pipeline-hazards.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">13</span>&nbsp; <span class="chapter-title">Pipeline hazards and the HIPV core</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/07b-soc.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">14</span>&nbsp; <span class="chapter-title">System on chip design</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/07c-hipv-soc.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">15</span>&nbsp; <span class="chapter-title">The HIPV SoC</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/07d-obi-slaves.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">16</span>&nbsp; <span class="chapter-title">Peripherals as OBI slaves</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/08-memory.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">17</span>&nbsp; <span class="chapter-title">Memory on FPGAs</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/09-cocotb-verification.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">18</span>&nbsp; <span class="chapter-title">Verification with CocoTB</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../chapters/10-timing.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text"><span class="chapter-number">19</span>&nbsp; <span class="chapter-title">Timing</span></span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../references.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text"><span class="chapter-number">20</span>&nbsp; <span class="chapter-title">References</span></span></a>
+  </div>
+</li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">Table of contents</h2>
+   
+  <ul>
+  <li><a href="#sec-timing" id="toc-sec-timing" class="nav-link active" data-scroll-target="#sec-timing">Timing</a>
+  <ul class="collapse">
+  <li><a href="#goal-for-this-week" id="toc-goal-for-this-week" class="nav-link" data-scroll-target="#goal-for-this-week"><span class="header-section-number">19.1</span> Goal for this week</a></li>
+  <li><a href="#delays-in-a-synchronous-circuit" id="toc-delays-in-a-synchronous-circuit" class="nav-link" data-scroll-target="#delays-in-a-synchronous-circuit"><span class="header-section-number">19.2</span> Delays in a synchronous circuit</a>
+  <ul class="collapse">
+  <li><a href="#delay-of-combinational-logic" id="toc-delay-of-combinational-logic" class="nav-link" data-scroll-target="#delay-of-combinational-logic"><span class="header-section-number">19.2.1</span> Delay of combinational logic</a></li>
+  <li><a href="#delay-of-flip-flops" id="toc-delay-of-flip-flops" class="nav-link" data-scroll-target="#delay-of-flip-flops"><span class="header-section-number">19.2.2</span> Delay of flip-flops</a></li>
+  </ul></li>
+  <li><a href="#setup-and-hold-constraints" id="toc-setup-and-hold-constraints" class="nav-link" data-scroll-target="#setup-and-hold-constraints"><span class="header-section-number">19.3</span> Setup and hold constraints</a>
+  <ul class="collapse">
+  <li><a href="#setup-time-constraint" id="toc-setup-time-constraint" class="nav-link" data-scroll-target="#setup-time-constraint"><span class="header-section-number">19.3.1</span> Setup time constraint</a></li>
+  <li><a href="#hold-time-constraint" id="toc-hold-time-constraint" class="nav-link" data-scroll-target="#hold-time-constraint"><span class="header-section-number">19.3.2</span> Hold time constraint</a></li>
+  <li><a href="#example-a-slow-and-a-fast-path" id="toc-example-a-slow-and-a-fast-path" class="nav-link" data-scroll-target="#example-a-slow-and-a-fast-path"><span class="header-section-number">19.3.3</span> Example: a slow and a fast path</a></li>
+  <li><a href="#clock-skew" id="toc-clock-skew" class="nav-link" data-scroll-target="#clock-skew"><span class="header-section-number">19.3.4</span> Clock skew</a></li>
+  </ul></li>
+  <li><a href="#timing-of-the-hipv-soc" id="toc-timing-of-the-hipv-soc" class="nav-link" data-scroll-target="#timing-of-the-hipv-soc"><span class="header-section-number">19.4</span> Timing of the HIPV SoC</a>
+  <ul class="collapse">
+  <li><a href="#where-the-tools-report-timing" id="toc-where-the-tools-report-timing" class="nav-link" data-scroll-target="#where-the-tools-report-timing"><span class="header-section-number">19.4.1</span> Where the tools report timing</a></li>
+  <li><a href="#hw1-at-50-mhz-the-summary" id="toc-hw1-at-50-mhz-the-summary" class="nav-link" data-scroll-target="#hw1-at-50-mhz-the-summary"><span class="header-section-number">19.4.2</span> HW1 at 50 MHz: the summary</a></li>
+  <li><a href="#hw1-at-50-mhz-the-worst-path" id="toc-hw1-at-50-mhz-the-worst-path" class="nav-link" data-scroll-target="#hw1-at-50-mhz-the-worst-path"><span class="header-section-number">19.4.3</span> HW1 at 50 MHz: the worst path</a></li>
+  <li><a href="#mapping-the-path-onto-the-setup-constraint" id="toc-mapping-the-path-onto-the-setup-constraint" class="nav-link" data-scroll-target="#mapping-the-path-onto-the-setup-constraint"><span class="header-section-number">19.4.4</span> Mapping the path onto the setup constraint</a></li>
+  <li><a href="#which-paths-fail" id="toc-which-paths-fail" class="nav-link" data-scroll-target="#which-paths-fail"><span class="header-section-number">19.4.5</span> Which paths fail?</a></li>
+  <li><a href="#fixing-a-setup-violation" id="toc-fixing-a-setup-violation" class="nav-link" data-scroll-target="#fixing-a-setup-violation"><span class="header-section-number">19.4.6</span> Fixing a setup violation</a></li>
+  <li><a href="#hw1-at-25-mhz-the-build-that-ships" id="toc-hw1-at-25-mhz-the-build-that-ships" class="nav-link" data-scroll-target="#hw1-at-25-mhz-the-build-that-ships"><span class="header-section-number">19.4.7</span> HW1 at 25 MHz: the build that ships</a></li>
+  </ul></li>
+  <li><a href="#the-clock-circuit-in-top.sv" id="toc-the-clock-circuit-in-top.sv" class="nav-link" data-scroll-target="#the-clock-circuit-in-top.sv"><span class="header-section-number">19.5</span> The clock circuit in <code>top.sv</code></a>
+  <ul class="collapse">
+  <li><a href="#the-board-wrapper-at-a-glance" id="toc-the-board-wrapper-at-a-glance" class="nav-link" data-scroll-target="#the-board-wrapper-at-a-glance"><span class="header-section-number">19.5.1</span> The board wrapper at a glance</a></li>
+  <li><a href="#the-pll-makes-the-frequency" id="toc-the-pll-makes-the-frequency" class="nav-link" data-scroll-target="#the-pll-makes-the-frequency"><span class="header-section-number">19.5.2</span> The PLL makes the frequency</a></li>
+  <li><a href="#reset-waits-for-locked" id="toc-reset-waits-for-locked" class="nav-link" data-scroll-target="#reset-waits-for-locked"><span class="header-section-number">19.5.3</span> Reset waits for <code>LOCKED</code></a></li>
+  <li><a href="#the-bufg-delivers-the-clock" id="toc-the-bufg-delivers-the-clock" class="nav-link" data-scroll-target="#the-bufg-delivers-the-clock"><span class="header-section-number">19.5.4</span> The BUFG delivers the clock</a></li>
+  <li><a href="#clock-buffers-of-the-7-series-fpgas" id="toc-clock-buffers-of-the-7-series-fpgas" class="nav-link" data-scroll-target="#clock-buffers-of-the-7-series-fpgas"><span class="header-section-number">19.5.5</span> Clock buffers of the 7-series FPGAs</a></li>
+  <li><a href="#what-the-timing-analyser-sees" id="toc-what-the-timing-analyser-sees" class="nav-link" data-scroll-target="#what-the-timing-analyser-sees"><span class="header-section-number">19.5.6</span> What the timing analyser sees</a></li>
+  <li><a href="#with-and-without-the-clock-circuit" id="toc-with-and-without-the-clock-circuit" class="nav-link" data-scroll-target="#with-and-without-the-clock-circuit"><span class="header-section-number">19.5.7</span> With and without the clock circuit</a></li>
+  <li><a href="#the-hold-violation-worked-through" id="toc-the-hold-violation-worked-through" class="nav-link" data-scroll-target="#the-hold-violation-worked-through"><span class="header-section-number">19.5.8</span> The hold violation, worked through</a></li>
+  <li><a href="#what-the-analysis-still-leaves-out" id="toc-what-the-analysis-still-leaves-out" class="nav-link" data-scroll-target="#what-the-analysis-still-leaves-out"><span class="header-section-number">19.5.9</span> What the analysis still leaves out</a></li>
+  </ul></li>
+  <li><a href="#clocking-resources-on-the-nexys-a7-50t" id="toc-clocking-resources-on-the-nexys-a7-50t" class="nav-link" data-scroll-target="#clocking-resources-on-the-nexys-a7-50t"><span class="header-section-number">19.6</span> Clocking resources on the Nexys A7-50T</a></li>
+  <li><a href="#summary" id="toc-summary" class="nav-link" data-scroll-target="#summary"><span class="header-section-number">19.7</span> Summary</a></li>
+  </ul></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content">
+
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title"><span class="chapter-number">19</span>&nbsp; <span class="chapter-title">Timing</span></h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<section id="sec-timing" class="level1 unnumbered">
+<h1 class="unnumbered">Timing</h1>
+<section id="goal-for-this-week" class="level2" data-number="19.1">
+<h2 data-number="19.1" class="anchored" data-anchor-id="goal-for-this-week"><span class="header-section-number">19.1</span> Goal for this week</h2>
+<ul>
+<li>Know the delays of combinational logic and of flip-flops</li>
+<li>Derive the <strong>setup</strong> and <strong>hold</strong> constraints, with and without clock skew</li>
+<li>Read the timing reports of the F4PGA flow and find the critical path</li>
+<li>Understand why the HIPV SoC runs at 25 MHz and not at 50 MHz</li>
+<li>Understand what the clock circuit, <code>PLLE2_ADV</code> and <code>BUFG</code>, does for timing</li>
+<li>Know the clock buffers of the 7-series FPGAs and the clocking resources of the Nexys A7-50T</li>
+</ul>
+</section>
+<section id="delays-in-a-synchronous-circuit" class="level2" data-number="19.2">
+<h2 data-number="19.2" class="anchored" data-anchor-id="delays-in-a-synchronous-circuit"><span class="header-section-number">19.2</span> Delays in a synchronous circuit</h2>
+<p>So far we have assumed that a circuit computes its outputs instantly, and that a flip-flop captures whatever is on its input at the clock edge. Real logic takes time to compute, and a flip-flop captures its input reliably only under certain conditions. In this chapter we look at the constraints that follow from these two facts. Two kinds of delay matter: the delay of the combinational logic and the delay of the flip-flops. The typical situation is shown in <a href="#fig-reg-logic-reg" class="quarto-xref">Figure&nbsp;<span>19.1</span></a>: a block of combinational logic between two registers. Every path in a synchronous design, including every path in the HIPV core, has this shape.</p>
+<div id="fig-reg-logic-reg" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-reg-logic-reg-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/timing-reg-logic-reg.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-reg-logic-reg-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;19.1: A register-to-register path. The launching flip-flop drives the combinational logic, and the capturing flip-flop samples its output at the next clock edge.
+</figcaption>
+</figure>
+</div>
+<section id="delay-of-combinational-logic" class="level3" data-number="19.2.1">
+<h3 data-number="19.2.1" class="anchored" data-anchor-id="delay-of-combinational-logic"><span class="header-section-number">19.2.1</span> Delay of combinational logic</h3>
+<p>We distinguish two delays of combinational logic. The <strong>contamination delay</strong> <code>t_cd</code> is the time from a change at the input until the output <em>starts</em> to change. The <strong>propagation delay</strong> <code>t_pd</code> is the time from the input becoming stable until the output <em>is</em> stable at its final value. In <a href="#fig-gate-delays" class="quarto-xref">Figure&nbsp;<span>19.2</span></a> the input starts to change at <code>t1</code> and the output starts to change at <code>t1'</code>, so <code>t_cd = t1' - t1</code>. The input settles at <code>t2</code> and the output settles at <code>t2'</code>, so <code>t_pd = t2' - t2</code>. We need both: the propagation delay tells us how long to wait for a result, and the contamination delay tells us how soon the old result is destroyed.</p>
+<div id="fig-gate-delays" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-gate-delays-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/waves/timing_gate_delays.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-gate-delays-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;19.2: Contamination delay <code>t_cd</code> and propagation delay <code>t_pd</code>. The output starts to change <code>t_cd</code> after the input starts to change, and is stable <code>t_pd</code> after the input is stable.
+</figcaption>
+</figure>
+</div>
+</section>
+<section id="delay-of-flip-flops" class="level3" data-number="19.2.2">
+<h3 data-number="19.2.2" class="anchored" data-anchor-id="delay-of-flip-flops"><span class="header-section-number">19.2.2</span> Delay of flip-flops</h3>
+<p>A D flip-flop samples its input at the active clock edge, and the sample is reliable only if two conditions hold. The data must reach their final value at least the <strong>setup time</strong> <code>t_setup</code> before the clock crosses the 50 % point of its edge, and they must stay stable for at least the <strong>hold time</strong> <code>t_hold</code> after that point. If both are met, the output keeps its old value for the <strong>clock-to-Q contamination delay</strong> <code>t_ccq</code> and shows the new value after the <strong>clock-to-Q propagation delay</strong> <code>t_dcq</code> (<a href="#fig-dff-timing" class="quarto-xref">Figure&nbsp;<span>19.3</span></a>).</p>
+<div id="fig-dff-timing" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-dff-timing-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/waves/timing_dff.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-dff-timing-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;19.3: Timing of a D flip-flop. <code>d</code> must be stable from <code>t_setup</code> before the edge until <code>t_hold</code> after it. <code>q</code> keeps the old value for <code>t_ccq</code> and shows the new one after <code>t_dcq</code>.
+</figcaption>
+</figure>
+</div>
+</section>
+</section>
+<section id="setup-and-hold-constraints" class="level2" data-number="19.3">
+<h2 data-number="19.3" class="anchored" data-anchor-id="setup-and-hold-constraints"><span class="header-section-number">19.3</span> Setup and hold constraints</h2>
+<section id="setup-time-constraint" class="level3" data-number="19.3.1">
+<h3 data-number="19.3.1" class="anchored" data-anchor-id="setup-time-constraint"><span class="header-section-number">19.3.1</span> Setup time constraint</h3>
+<p><span class="math display">\[t_{clk} \geq t_{dcq} + t_{Dmax} + t_{setup}\]</span></p>
+<p>A new value must get from the first register to the second within one clock period, early enough to meet the setup time of the second register. <code>t_Dmax</code> is the largest propagation delay through the combinational logic. The constraint sets the minimum clock period, and so the maximum clock frequency (<a href="#fig-setup-wave" class="quarto-xref">Figure&nbsp;<span>19.4</span></a>). If it is violated, the second flip-flop samples a value that is still changing, and its output is unpredictable.</p>
+<div id="fig-setup-wave" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-setup-wave-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/waves/timing_setup.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-setup-wave-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;19.4: The setup constraint on one path. The new value leaves the launching flip-flop <code>t_dcq</code> after the edge, needs <code>t_Dmax</code> to cross the logic, and must be stable <code>t_setup</code> before the next edge. Whatever is left of <code>t_clk</code> is the slack.
+</figcaption>
+</figure>
+</div>
+</section>
+<section id="hold-time-constraint" class="level3" data-number="19.3.2">
+<h3 data-number="19.3.2" class="anchored" data-anchor-id="hold-time-constraint"><span class="header-section-number">19.3.2</span> Hold time constraint</h3>
+<p><span class="math display">\[t_{hold} \leq t_{ccq} + t_{Dmin}\]</span></p>
+<p>A new value must not reach the second register so early that it overwrites the value the register is still holding from the same edge. <code>t_Dmin</code> is the smallest contamination delay through the combinational logic. Note what is missing: the clock period does not appear in this inequality. <strong>A hold violation cannot be fixed by slowing down the clock</strong>, which makes it the more dangerous of the two. A setup violation costs us frequency; a hold violation costs us a working chip.</p>
+</section>
+<section id="example-a-slow-and-a-fast-path" class="level3" data-number="19.3.3">
+<h3 data-number="19.3.3" class="anchored" data-anchor-id="example-a-slow-and-a-fast-path"><span class="header-section-number">19.3.3</span> Example: a slow and a fast path</h3>
+<div id="fig-min-max-paths" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-min-max-paths-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/timing-min-max.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-min-max-paths-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;19.5: A slow path (MAX) from the left flip-flop to the right one, and a fast path (MIN) back. MAX limits the clock period, MIN risks a hold violation.
+</figcaption>
+</figure>
+</div>
+<p>In <a href="#fig-min-max-paths" class="quarto-xref">Figure&nbsp;<span>19.5</span></a> the block MAX is slower than the block MIN. The setup constraint comes from the slow path through MAX, <code>t_clk &gt;= t_dcq + t_Dmax + t_setup</code>. The hold constraint comes from the fast path through MIN, <code>t_hold &lt;= t_ccq + t_Dmin</code>. In general, the slowest path limits the clock frequency, and the fastest path is the one at risk of a hold violation. A direct wire from one flip-flop to the next, with no logic at all, is the classic hold risk.</p>
+</section>
+<section id="clock-skew" class="level3" data-number="19.3.4">
+<h3 data-number="19.3.4" class="anchored" data-anchor-id="clock-skew"><span class="header-section-number">19.3.4</span> Clock skew</h3>
+<p><span class="math display">\[t_{clk} \geq t_{dcq} + t_{Dmax} + t_{setup} + t_{skew}\]</span></p>
+<p><span class="math display">\[t_{hold} \leq t_{ccq} + t_{Dmin} - t_{skew}\]</span></p>
+<p>So far we assumed that the clock reaches every flip-flop at the same moment. In reality it arrives at different flip-flops at different times, and this spread is called <strong>clock skew</strong>, <code>t_skew</code>. In the worst case, skew works against us in both constraints. It shortens the time a signal has to reach the next register, and it lengthens the time the next register must hold its old input (<a href="#fig-hold-skew" class="quarto-xref">Figure&nbsp;<span>19.6</span></a>). This is why chip designers work so hard to deliver the clock to all flip-flops at the same moment: clock tree synthesis in an ASIC, the global clock network in an FPGA. We will see the FPGA version at work in the HIPV SoC at the end of this chapter.</p>
+<div id="fig-hold-skew" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-hold-skew-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/waves/timing_hold_skew.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-hold-skew-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;19.6: A hold violation caused by skew. The clock reaches FF2 <code>t_skew</code> later than FF1. The new value leaves FF1 after <code>t_ccq</code>, crosses the fast path in <code>t_Dmin</code>, and reaches <code>D2</code> while FF2 still has to hold the old value.
+</figcaption>
+</figure>
+</div>
+</section>
+</section>
+<section id="timing-of-the-hipv-soc" class="level2" data-number="19.4">
+<h2 data-number="19.4" class="anchored" data-anchor-id="timing-of-the-hipv-soc"><span class="header-section-number">19.4</span> Timing of the HIPV SoC</h2>
+<p>We now apply the same inequalities to our own processor. All numbers in this section come from F4PGA builds (Yosys and VPR) of the <code>hw1</code> branch with the HW1 reference solution (Zba, Zbb, and Zmmul) applied, for the Nexys A7-50T. The firmware image only initializes the block RAM, so it does not affect timing.</p>
+<p>The board wrapper <code>fpga/anvil/top.sv</code> contains the clock circuit: a <code>PLLE2_ADV</code> turns the 100 MHz board oscillator into the SoC clock, which reaches the SoC through a <code>BUFG</code>. We set the PLL output in whole MHz with <code>CLK_MHZ</code>, which also compiles the software with the matching <code>CPU_HZ</code>. One warning before we start: <strong>the flow writes a bitstream even when timing fails</strong>. Loading it gives a board that may work, may fail occasionally, or may fail only on some instructions. We always check the report first.</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> APP=hello BOARD=nexys-50t CLK_MHZ=50 fpga    <span class="co"># SoC at 50 MHz</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="fu">make</span> APP=hello BOARD=nexys-50t fpga               <span class="co"># SoC at 25 MHz (default)</span></span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<section id="where-the-tools-report-timing" class="level3" data-number="19.4.1">
+<h3 data-number="19.4.1" class="anchored" data-anchor-id="where-the-tools-report-timing"><span class="header-section-number">19.4.1</span> Where the tools report timing</h3>
+<p>After a build, everything is in <code>build/anvil-work/build/&lt;target&gt;/</code>, for example <code>nexys_a7_50t/</code>:</p>
+<div id="tbl-timing-files" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-timing-files-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;19.1: Timing outputs of the F4PGA flow.
+</figcaption>
+<div aria-describedby="tbl-timing-files-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 75%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>File</th>
+<th>What it tells us</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>top.sdc</code></td>
+<td>The clocks the timing analyser actually uses. They are derived from the <code>create_clock</code> in the XDC and, with a PLL, from the PLL’s parameters. We check this first: a wrong period makes every number below meaningless.</td>
+</tr>
+<tr class="even">
+<td><code>route.log</code>, last lines</td>
+<td>The summary after routing: <code>Final critical path delay</code>, <code>Fmax</code>, setup worst and total negative slack (<code>sWNS</code>, <code>sTNS</code>), and the same two for hold (<code>hWNS</code>, <code>hTNS</code>).</td>
+</tr>
+<tr class="odd">
+<td><code>report_timing.setup.rpt</code></td>
+<td>The 100 worst paths for the setup constraint, each broken down cell by cell.</td>
+</tr>
+<tr class="even">
+<td><code>report_timing.hold.rpt</code></td>
+<td>The same for the hold constraint.</td>
+</tr>
+<tr class="odd">
+<td><code>report_unconstrained_timing.*.rpt</code></td>
+<td>Paths that no clock covers. These should be empty.</td>
+</tr>
+<tr class="even">
+<td><code>place.log</code></td>
+<td><code>Placement estimated ...</code>: an estimate before routing, usually pessimistic.</td>
+</tr>
+<tr class="odd">
+<td><code>pre_pack.report_timing.setup.rpt</code></td>
+<td>An estimate before placement, with guessed wire delays. It reports about −76 ns even for builds that meet timing, so we ignore it.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p><strong>Slack</strong> is the margin left on a path: the required time minus the arrival time. Positive slack (<code>MET</code>) means the constraint holds, and negative slack (<code>VIOLATED</code>) means it does not. The worst negative slack (WNS) is the single worst path. The total negative slack (TNS) is the sum over all failing endpoints, a rough measure of how much of the design is in trouble.</p>
+</section>
+<section id="hw1-at-50-mhz-the-summary" class="level3" data-number="19.4.2">
+<h3 data-number="19.4.2" class="anchored" data-anchor-id="hw1-at-50-mhz-the-summary"><span class="header-section-number">19.4.2</span> HW1 at 50 MHz: the summary</h3>
+<pre><code>Final hold Worst Negative Slack (hWNS): 0 ns
+Final critical path delay (least slack): 23.7081 ns, Fmax: 42.1796 MHz
+Final setup Worst Negative Slack (sWNS): -3.70812 ns
+Final setup Total Negative Slack (sTNS): -101.168 ns</code></pre>
+<p>The last lines of <code>route.log</code> already give the verdict. The slowest path needs 23.7 ns, but at 50 MHz the period is 20 ns, so the design fails setup by 3.7 ns. In <code>report_timing.setup.rpt</code>, 64 of the 100 listed paths are <code>VIOLATED</code>. Hold is fine. To see <em>why</em>, we open the report.</p>
+</section>
+<section id="hw1-at-50-mhz-the-worst-path" class="level3" data-number="19.4.3">
+<h3 data-number="19.4.3" class="anchored" data-anchor-id="hw1-at-50-mhz-the-worst-path"><span class="header-section-number">19.4.3</span> HW1 at 50 MHz: the worst path</h3>
+<p>Path 1 of <code>report_timing.setup.rpt</code>, shortened (auto-generated cell names are replaced by <code>...</code>):</p>
+<pre><code>Startpoint: ...slice$19102.Q[0] (FDRE_ZINI clocked by soc.xbar.gen_slave[4].arb.clk)
+Endpoint  : ...slice$13340.D[0] (FDRE_ZINI clocked by soc.xbar.gen_slave[4].arb.clk)
+Path Type : setup
+
+Point                                                      Incr      Path
+clock soc.xbar.gen_slave[4].arb.clk (rise edge)            0.000     0.000
+clock source latency                                       0.000     0.000
+bufg.O[0] (BUFGCTRL_VPR)                                   0.000     0.000
+...slice$19102.C[0] (FDRE_ZINI)                            0.837     0.837   &lt;- clock at launching FF
+...slice$19102.Q[0] (FDRE_ZINI) [clock-to-output]          0.303     1.140   &lt;- t_dcq
+...T0.in[0] (.names)                                       1.770     2.910   &lt;- wire
+...T0.out[0] (.names)                                      0.149     3.059   &lt;- LUT
+   ...                                                                       (forwarding, operands)
+...alu.v:78...S[6].out[0] (.names)                         0.152    10.877
+...alu.v:79...carry4.CO3[0] (CARRY4_VPR)                   0.376    12.870   &lt;- comparator carry chain
+   ...                                                                       (result mux, JALR target, next-PC mux)
+soc.core.ifu.pcreg.D[19].out[0] (.names)                   0.149    24.485
+...slice$13340.D[0] (FDRE_ZINI)                            0.106    24.591
+data arrival time                                                   24.591
+
+clock soc.xbar.gen_slave[4].arb.clk (rise edge)           20.000    20.000   &lt;- one period later
+clock source latency                                       0.000    20.000
+bufg.O[0] (BUFGCTRL_VPR)                                   0.000    20.000
+...slice$13340.C[0] (FDRE_ZINI)                            0.837    20.837   &lt;- clock at capturing FF
+clock uncertainty                                          0.000    20.837
+cell setup time                                            0.046    20.883
+data required time                                                  20.883
+
+slack (VIOLATED)                                                    -3.708</code></pre>
+<p>The top half is the <strong>data path</strong>. It starts at the clock edge that launches the data, at time 0. The <code>Incr</code> column is the delay of each step and <code>Path</code> is the running total. Rows ending in <code>.in[..]</code> are wires, and rows ending in <code>.out[..]</code>, <code>CO3</code>, or <code>O3</code> are cells: LUTs and the carry chain. The bottom half is the <strong>required time</strong>. It starts one period later, 20 ns, at the capturing flip-flop. The slack is the difference, 20.883 − 24.591 = −3.708 ns. One name may mislead: <code>soc.xbar.gen_slave[4].arb.clk</code> is simply what the flattened netlist calls the single SoC clock net after the <code>BUFG</code>. It does not mean that the crossbar is on the path.</p>
+</section>
+<section id="mapping-the-path-onto-the-setup-constraint" class="level3" data-number="19.4.4">
+<h3 data-number="19.4.4" class="anchored" data-anchor-id="mapping-the-path-onto-the-setup-constraint"><span class="header-section-number">19.4.4</span> Mapping the path onto the setup constraint</h3>
+<div id="tbl-setup-50" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-setup-50-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;19.2: The worst 50 MHz path in terms of the setup constraint.
+</figcaption>
+<div aria-describedby="tbl-setup-50-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 46%">
+<col style="width: 53%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Term</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>t_dcq</code></td>
+<td>0.303 ns</td>
+</tr>
+<tr class="even">
+<td><code>t_Dmax</code></td>
+<td>23.451 ns: <strong>2.808 ns</strong> LUTs and carry chain, <strong>20.643 ns</strong> routing</td>
+</tr>
+<tr class="odd">
+<td><code>t_setup</code></td>
+<td>−0.046 ns</td>
+</tr>
+<tr class="even">
+<td><code>t_skew</code></td>
+<td>0 ns, both flip-flops get the clock at 0.837 ns</td>
+</tr>
+<tr class="odd">
+<td><strong>minimum period</strong></td>
+<td><strong>23.708 ns</strong> = <code>critical path delay</code> in <code>route.log</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p><a href="#tbl-setup-50" class="quarto-xref">Table&nbsp;<span>19.2</span></a> teaches two lessons. First, <strong>on an FPGA, wires cost more than logic</strong>. About 88 % of <code>t_Dmax</code> is routing between LUTs. Each step through the fabric costs about 0.15 ns of LUT and 1–2 ns of wire, so the number of <em>levels</em> of logic on a path matters far more than what each LUT computes. Second, we read the report’s own arithmetic, not the sign in our formula. In this architecture model the “cell setup time” row <em>adds</em> 0.046 ns to the required time, so the effective <code>t_setup</code> is slightly negative: the internal input delay of the slice is already counted in the <code>D[0]</code> row above it.</p>
+</section>
+<section id="which-paths-fail" class="level3" data-number="19.4.5">
+<h3 data-number="19.4.5" class="anchored" data-anchor-id="which-paths-fail"><span class="header-section-number">19.4.5</span> Which paths fail?</h3>
+<p>The endpoints in the report tell us which registers fail. Of the 100 paths listed, 43 end in the PC register (<code>soc.core.ifu.pcreg</code>) and 57 in the Execute/Memory pipeline register that holds the ALU result (<code>soc.core.lsu.alureg</code>). The net names along Path 1 trace one full Execute-stage chain: the forwarded operand enters the ALU, passes the <code>SLT</code>/<code>SLTU</code> comparators (<code>alu.v:78–79</code>, <code>CARRY4</code> chains) and the result-select mux, becomes the JALR target <code>{ALUOutE[31:1], 1'b0}</code>, and goes through <code>targetmux</code> and the next-PC mux <code>pcmux</code> into the PC register.</p>
+<p>Both groups of endpoints therefore end in the ALU. The value either goes into the pipeline register, or, for <code>jalr</code>, becomes the next PC in the same cycle. The HW1 additions (Zba, Zbb, Zmmul) widen the ALU’s result-select mux, and that adds levels of logic to exactly these paths.</p>
+</section>
+<section id="fixing-a-setup-violation" class="level3" data-number="19.4.6">
+<h3 data-number="19.4.6" class="anchored" data-anchor-id="fixing-a-setup-violation"><span class="header-section-number">19.4.6</span> Fixing a setup violation</h3>
+<p>We have three options. The simplest is to <strong>lower the clock</strong>, which is what the default build does. The second is to <strong>shorten the path</strong> by sharing logic, for example one comparator for <code>SLT</code>, <code>MIN</code>, and <code>MAX</code>, or one adder for <code>ADD</code> and the <code>SHxADD</code> instructions. In earlier measurements this roughly halved the gap but did not close it, because the remaining delay is spread across the wide result mux rather than concentrated in one operation. The third is to <strong>pipeline</strong> the path, splitting it with a register, which is the topic of the next chapter. For a processor this has a price: a <code>jalr</code>, and any other redirect computed in Execute, would take effect one cycle later.</p>
+</section>
+<section id="hw1-at-25-mhz-the-build-that-ships" class="level3" data-number="19.4.7">
+<h3 data-number="19.4.7" class="anchored" data-anchor-id="hw1-at-25-mhz-the-build-that-ships"><span class="header-section-number">19.4.7</span> HW1 at 25 MHz: the build that ships</h3>
+<pre><code>Final hold Worst Negative Slack (hWNS): 0 ns
+Final critical path delay (least slack): 24.3794 ns, Fmax: 41.0183 MHz
+Final setup Worst Negative Slack (sWNS): 0 ns
+Final setup Total Negative Slack (sTNS): 0 ns
+...
+data arrival time                                                   25.262
+data required time                                                  40.883
+slack (MET)                                                         15.621</code></pre>
+<div id="fig-hipv-path" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-hipv-path-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/waves/timing_hipv_path.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-hipv-path-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;19.7: The worst HW1 path against both clocks, drawn to scale (one grid step is 1 ns). The value at the PC register settles 24.6 ns after the launching edge: after the next 50 MHz edge, but long before the next 25 MHz edge.
+</figcaption>
+</figure>
+</div>
+<p>The worst path is the same kind of path as before, ALU → JALR target → PC register (here bit 7), and it takes about the same time, 24.4 ns (<a href="#fig-hipv-path" class="quarto-xref">Figure&nbsp;<span>19.7</span></a>). But the period is now 40 ns, so it meets timing with 15.6 ns to spare. Nothing in the RTL changed: the inequality <code>t_clk &gt;= t_dcq + t_Dmax + t_setup</code> now holds simply because <code>t_clk</code> is twice as large. The worst hold slack is +0.136 ns.</p>
+<p>Two details are worth noting. <strong>Fmax is a property of the build, not of the RTL alone.</strong> The critical path is 23.7 ns in the 50 MHz build and 24.4 ns in the 25 MHz build, because VPR places and routes <em>timing-driven</em>: with a tight constraint it works harder on the critical paths, and with slack to spare it does not. Both builds agree that this design tops out around 41–42 MHz, so 50 MHz needs RTL changes, not another run of the tools. And <strong>the software must match the clock</strong>. <code>CPU_HZ</code> sets the UART divider and every delay loop. If it disagrees with the real clock, the UART output is readable only at a different baud rate (<code>BUG-CLOCK</code> in <code>KnownBugs.md</code>). <code>CLK_MHZ</code> keeps the two in step.</p>
+</section>
+</section>
+<section id="the-clock-circuit-in-top.sv" class="level2" data-number="19.5">
+<h2 data-number="19.5" class="anchored" data-anchor-id="the-clock-circuit-in-top.sv"><span class="header-section-number">19.5</span> The clock circuit in <code>top.sv</code></h2>
+<section id="the-board-wrapper-at-a-glance" class="level3" data-number="19.5.1">
+<h3 data-number="19.5.1" class="anchored" data-anchor-id="the-board-wrapper-at-a-glance"><span class="header-section-number">19.5.1</span> The board wrapper at a glance</h3>
+<div id="fig-timing-top" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-timing-top-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/timing-top.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-timing-top-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;19.8: The FPGA wrapper <code>top.sv</code>. The 100 MHz board clock enters on pin E3, passes the input buffer, and the PLL turns it into 25 MHz. A <code>BUFG</code> puts that clock on the global network as <code>SocClk</code>. The reset block combines the button with <code>PllLocked</code> and releases <code>SocReset</code> synchronously. <code>hipv_soc</code> gets both and drives the board pins.
+</figcaption>
+</figure>
+</div>
+<p><a href="#fig-timing-top" class="quarto-xref">Figure&nbsp;<span>19.8</span></a> shows the board wrapper <code>fpga/anvil/top.sv</code>. It contains no design logic, only the plumbing between the board and <code>hipv_soc</code>, and most of that plumbing is about the clock. The 100 MHz oscillator of the Nexys A7 arrives on pin E3. The tools insert an input buffer (<code>IBUF</code>) for every pin, and from there the clock goes to the PLL, which makes 25 MHz, and then to a <code>BUFG</code>, which delivers it to the whole SoC as <code>SocClk</code>. The reset path combines the active-low button <code>cpu_resetn</code> with the PLL’s <code>PllLocked</code> output. The pins of the UART, the switches, and the LEDs are passed straight through. When <code>NO_CLKGEN</code> is defined, the PLL and the BUFG disappear and <code>SocClk</code> is simply <code>clk</code>. We need that for simulation, because Verilator has no PLL model.</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode systemverilog code-with-copy"><code class="sourceCode systemverilog"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>PLLE2_ADV #<span class="dt">(.CLKIN1_PERIOD</span>(<span class="fl">10.0</span>),       <span class="co">// 100 MHz input</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>            .CLKFBOUT_MULT(<span class="ot">`PLL_MULT</span>),  <span class="co">// VCO = 100 * 10 / 1 = 1000 MHz</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>            .DIVCLK_DIVIDE(<span class="dv">1</span>),</span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>            .CLKOUT0_DIVIDE(<span class="ot">`PLL_DIV</span>))  <span class="co">// 1000 / 40 = 25 MHz</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>  pll<span class="dt">(.CLKIN1</span>(clk),<span class="dt"> .CLKIN2</span>(<span class="bn">1'b0</span>),<span class="dt"> .CLKINSEL</span>(<span class="bn">1'b1</span>),</span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>      .CLKFBIN(ClkFb),<span class="dt"> .CLKFBOUT</span>(ClkFb),</span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>      .CLKOUT0(SocClkUnbuf),</span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>      .LOCKED(PllLocked),</span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>      .RST(<span class="bn">1'b0</span>),<span class="dt"> .PWRDWN</span>(<span class="bn">1'b0</span>),</span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>      .DADDR(<span class="bn">7'b0</span>),<span class="dt"> .DCLK</span>(<span class="bn">1'b0</span>),<span class="dt"> .DEN</span>(<span class="bn">1'b0</span>),<span class="dt"> .DI</span>(<span class="bn">16'b0</span>),<span class="dt"> .DWE</span>(<span class="bn">1'b0</span>));</span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>BUFG bufg<span class="dt">(.I</span>(SocClkUnbuf),<span class="dt"> .O</span>(SocClk));</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+</section>
+<section id="the-pll-makes-the-frequency" class="level3" data-number="19.5.2">
+<h3 data-number="19.5.2" class="anchored" data-anchor-id="the-pll-makes-the-frequency"><span class="header-section-number">19.5.2</span> The PLL makes the frequency</h3>
+<div id="fig-pll" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-pll-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/timing-pll.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-pll-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;19.9: Inside <code>PLLE2_ADV</code>, with the HIPV settings. The phase detector compares the divided input with the divided VCO output and steers the VCO through the charge pump and loop filter. The loop settles when both are 100 MHz, so the VCO runs at 1000 MHz. The output divider makes 25 MHz.
+</figcaption>
+</figure>
+</div>
+<p><span class="math display">\[f_{VCO} = \frac{f_{in} \cdot M}{D} = \frac{100\ \text{MHz} \cdot 10}{1} = 1000\ \text{MHz},
+\qquad f_{SoC} = \frac{f_{VCO}}{O} = \frac{1000\ \text{MHz}}{40} = 25\ \text{MHz}\]</span></p>
+<p>A phase-locked loop (PLL) multiplies a clock by first making a much faster one and then dividing it down. <a href="#fig-pll" class="quarto-xref">Figure&nbsp;<span>19.9</span></a> shows its parts. At the heart is a <strong>voltage-controlled oscillator</strong> (VCO), an oscillator whose frequency follows a control voltage. Its output is divided by <span class="math inline">\(M\)</span> (<code>CLKFBOUT_MULT</code>), leaves the primitive on <code>CLKFBOUT</code>, and comes back on <code>CLKFBIN</code>. A <strong>phase detector</strong> compares this feedback with the input clock divided by <span class="math inline">\(D\)</span> (<code>DIVCLK_DIVIDE</code>). If the feedback lags, it tells the <strong>charge pump</strong> to push the control voltage up, and if it leads, to pull it down. The <strong>loop filter</strong> smooths these corrections into a steady voltage. The loop settles when the two inputs of the phase detector agree in frequency and phase, that is when <span class="math inline">\(f_{VCO}/M = f_{in}/D\)</span>. With <span class="math inline">\(D = 1\)</span> and <span class="math inline">\(M = 10\)</span>, the VCO runs at 1000 MHz, inside its legal range of 800–1600 MHz for speed grade −1.</p>
+<p>The VCO is never used directly. Six output dividers, <code>CLKOUT0</code> to <code>CLKOUT5</code>, each divide it by their own <span class="math inline">\(O\)</span>, so one PLL can make several related clocks at once. We use only <code>CLKOUT0</code>, with <span class="math inline">\(O = 40\)</span>. <code>CLK_MHZ=50</code> changes only this divider, to 20, and the flow rejects a frequency the integer dividers cannot make exactly. In <code>top.sv</code> the feedback goes straight from <code>CLKFBOUT</code> to <code>CLKFBIN</code> inside the CMT. That is enough here, because nothing outside the SoC needs to be in phase with the board clock. If we had to align <code>SocClk</code> with the input, we would route the feedback through a <code>BUFG</code> as well, so that the PLL compensates the buffer’s delay.</p>
+<p>We use a PLL and not its bigger sibling, the MMCM (mixed-mode clock manager), because F4PGA’s xc7a100t architecture has no MMCM model, so packing an MMCM fails on the Nexys A7-100T. The MMCM can do everything we need and more: fractional dividers and a fine, dynamically adjustable phase shift.</p>
+</section>
+<section id="reset-waits-for-locked" class="level3" data-number="19.5.3">
+<h3 data-number="19.5.3" class="anchored" data-anchor-id="reset-waits-for-locked"><span class="header-section-number">19.5.3</span> Reset waits for <code>LOCKED</code></h3>
+<div id="fig-pll-reset" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-pll-reset-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/waves/timing_pll_reset.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-pll-reset-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;19.10: Reset release after the PLL locks. Before <code>PllLocked</code>, <code>SocClk</code> is not valid. After it, the two-flop synchronizer releases <code>ResetSync</code> two edges later, and the power-on counter holds <code>SocReset</code> until it reaches 15.
+</figcaption>
+</figure>
+</div>
+<p><code>LOCKED</code> goes high once the loop has settled. Until then the frequency on <code>CLKOUT0</code> is not valid, and a SoC clocked by it could do anything, so <code>top.sv</code> treats <code>~PllLocked</code> exactly like a pressed button (<a href="#fig-pll-reset" class="quarto-xref">Figure&nbsp;<span>19.10</span></a>). Both go through a two-flop synchronizer, which makes sure that reset is released in step with <code>SocClk</code>. We look at synchronizers in detail in a later chapter. A 4-bit counter then holds reset for 15 more cycles after lock, so the SoC starts cleanly even if nobody presses the button. The PLL itself is never reset (<code>RST = 0</code>). The SoC resets <em>synchronously</em>, so its clock must keep running while the button is held, and resetting the PLL would stop exactly that clock.</p>
+</section>
+<section id="the-bufg-delivers-the-clock" class="level3" data-number="19.5.4">
+<h3 data-number="19.5.4" class="anchored" data-anchor-id="the-bufg-delivers-the-clock"><span class="header-section-number">19.5.4</span> The BUFG delivers the clock</h3>
+<p>The PLL makes the right frequency, but its output is a single wire next to the CMT. The SoC clock has to reach about 1500 clock pins spread over the whole die, and every one of them should see the edge at the same moment. Data wires cannot do that: each flip-flop would get the clock through a different chain of switches and wire segments, with a different delay, and that difference is exactly the clock skew of our inequalities.</p>
+<p>A <code>BUFG</code> (global clock buffer) solves this by driving the <strong>global clock network</strong>, a set of dedicated wires that exist only for clocks. The 32 BUFGs of a 7-series device sit in a column in the centre of the die. From there, a vertical <strong>clock spine</strong> carries the global clocks to every clock region, and in each region a horizontal <strong>clock row</strong> (HROW) passes them left and right to the columns of logic. The tree is balanced, so the delay from the BUFG to any flip-flop is almost the same. In our report, that delay is the 0.837 ns that every flip-flop sees. Each region can take at most 12 of the 32 global clocks, which limits how many clocks one part of a design can use.</p>
+</section>
+<section id="clock-buffers-of-the-7-series-fpgas" class="level3" data-number="19.5.5">
+<h3 data-number="19.5.5" class="anchored" data-anchor-id="clock-buffers-of-the-7-series-fpgas"><span class="header-section-number">19.5.5</span> Clock buffers of the 7-series FPGAs</h3>
+<div id="fig-clock-buffers" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-clock-buffers-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/timing-clock-buffers.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-clock-buffers-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;19.11: The clock buffers of a 7-series FPGA. The highlighted chain is the global clock that HIPV uses. BUFH, BUFIO, and BUFR are cheaper, local alternatives. The numbers are those of the xc7a50t.
+</figcaption>
+</figure>
+</div>
+<p>The BUFG is the most general of several clock buffers (<a href="#fig-clock-buffers" class="quarto-xref">Figure&nbsp;<span>19.11</span></a>), and we should know the others to understand why we chose it.</p>
+<p>A clock should enter the FPGA on a <strong>clock-capable (CC) pin</strong>. Each I/O bank has four, two multi-region (MRCC) and two single-region (SRCC). Only these pins have a dedicated path to the CMT and the clock buffers, and E3 on the Nexys A7 is one of them.</p>
+<p>The <strong>BUFGCTRL</strong> primitive is the real global buffer. It has two clock inputs and can switch between them without glitches. <code>BUFG</code> is the version with one input, which is what we use. <code>BUFGCE</code> adds a clock enable, which stops the clock cleanly without the glitches of an <code>AND</code> gate in the clock path, and <code>BUFGMUX</code> selects one of two clocks. All of them drive the global network.</p>
+<p>The other buffers trade reach for cost. A <strong>BUFH</strong> (horizontal buffer) drives the clock row of only one region, so a clock that is needed only in one corner of the design does not take one of the 32 BUFGs. A <strong>BUFIO</strong> reaches only the I/O logic of its bank, but is the fastest buffer, and is used to clock serializers and deserializers (ISERDES, OSERDES) directly from an incoming clock pin. A <strong>BUFR</strong> (regional buffer) clocks ordinary logic in one region and can divide its input by 1 to 8, the typical companion of a BUFIO for source-synchronous interfaces. A <strong>BUFMR</strong> (multi-region buffer) lets one CC pin drive the BUFRs and BUFIOs of the regions above and below.</p>
+<p>These buffers explain one rule we have followed since the first chapters: <strong>a clock must come from a pin, a CMT, or a clock buffer, never from logic</strong>. A counter whose output clocks other flip-flops puts that clock on data wires, with all the skew we have just measured, and the timing tools cannot analyse it properly. If we need a slower rate, we make it with the PLL, or keep the fast clock and use a clock enable.</p>
+</section>
+<section id="what-the-timing-analyser-sees" class="level3" data-number="19.5.6">
+<h3 data-number="19.5.6" class="anchored" data-anchor-id="what-the-timing-analyser-sees"><span class="header-section-number">19.5.6</span> What the timing analyser sees</h3>
+<pre><code>create_clock -period 40 -waveform {0 20} SocClkUnbuf              # PLL output
+create_clock -period 10 -waveform {0 5}  \$iopadmap\$clk          # board pin
+create_clock -period 40 -waveform {0 20} soc.core.idu.clk         # BUFG output</code></pre>
+<p><code>top.sdc</code> of the 25 MHz build lists three clocks. The XDC constrains only the pin, at 10 ns. The flow derived the 40 ns of the PLL output from the PLL’s parameters, and the BUFG output inherits it. When we change the dividers, we check here that the period followed.</p>
+</section>
+<section id="with-and-without-the-clock-circuit" class="level3" data-number="19.5.7">
+<h3 data-number="19.5.7" class="anchored" data-anchor-id="with-and-without-the-clock-circuit"><span class="header-section-number">19.5.7</span> With and without the clock circuit</h3>
+<div id="tbl-clock-circuit" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-clock-circuit-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;19.3: The same design at 40 ns, with and without the clock circuit.
+</figcaption>
+<div aria-describedby="tbl-clock-circuit-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th></th>
+<th>No PLL, no BUFG (<code>NO_CLKGEN</code>)</th>
+<th>PLL + BUFG</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Clock path</td>
+<td><code>IBUF</code> → ordinary routing → FF</td>
+<td><code>bufg.O</code> → global clock tree → FF</td>
+</tr>
+<tr class="even">
+<td>Clock arrival at the flip-flops</td>
+<td><strong>1.43–2.97 ns</strong>, different at every FF</td>
+<td><strong>0.837 ns</strong> at every FF</td>
+</tr>
+<tr class="odd">
+<td>Clock skew</td>
+<td>up to ~1.5 ns</td>
+<td>0</td>
+</tr>
+<tr class="even">
+<td>Worst setup slack</td>
+<td>+14.461 ns</td>
+<td>+15.621 ns</td>
+</tr>
+<tr class="odd">
+<td>Worst hold slack</td>
+<td><strong>−0.059 ns (VIOLATED)</strong></td>
+<td>+0.136 ns</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>An earlier analysis of this design left the clock circuit out. It was built with <code>NO_CLKGEN</code>, which removes the PLL from <code>top.sv</code>, and with the XDC changed to <code>create_clock -period 40.00</code> on the <code>clk</code> pin, which pretends that the board oscillator runs at 25 MHz. On hardware that build cannot run at 25 MHz, since nothing divides the clock, but it shows what the clock circuit is for. <a href="#tbl-clock-circuit" class="quarto-xref">Table&nbsp;<span>19.3</span></a> compares it with the real build. Setup passes in both. But F4PGA did <em>not</em> insert a BUFG on its own when the clock came straight from the pin (Vivado would have), so the clock ran on data wires and reached the flip-flops anywhere between 1.43 and 2.97 ns. The result is a hold violation.</p>
+</section>
+<section id="the-hold-violation-worked-through" class="level3" data-number="19.5.8">
+<h3 data-number="19.5.8" class="anchored" data-anchor-id="the-hold-violation-worked-through"><span class="header-section-number">19.5.8</span> The hold violation, worked through</h3>
+<pre><code>...slice$15622.C[0] (FDRE_ZINI)                    2.139     2.139   &lt;- clock at launching FF
+...slice$15622.Q[0] (FDRE_ZINI) [clock-to-output]  0.112     2.251   &lt;- t_ccq
+...slice$18563.D[0] (FDRE_ZINI)                    0.334     2.585   &lt;- t_Dmin: one wire
+data arrival time                                            2.585
+
+...slice$18563.C[0] (FDRE_ZINI)                    2.462     2.462   &lt;- clock at capturing FF
+cell hold time                                     0.181     2.643
+data required time                                           2.643
+slack (VIOLATED)                                            -0.059</code></pre>
+<p><span class="math display">\[0.181 \leq 0.112 + 0.334 - 0.323 = 0.123 \quad \text{— false}\]</span></p>
+<p>Two flip-flops are connected by a single wire with no logic between them, the classic hold risk. For hold, both halves of the report use the <strong>same</strong> clock edge, because the new data must not arrive before the capturing flip-flop has finished holding the old value. The capturing flip-flop gets its clock 2.462 − 2.139 = 0.323 ns later than the launching one. That is the skew, and in the hold inequality it counts against us: the right-hand side drops to 0.123 ns, below the hold time of 0.181 ns. Without the skew it would be 0.446 ns and the path would pass easily. With the BUFG, an equivalent path in the PLL build gives <code>0.099 + 0.334 − 0 = 0.433 ≥ 0.194</code>, a slack of +0.239 ns.</p>
+<p>This is the point we made about the hold constraint: <strong>slowing the clock would not have helped</strong>, because the period appears nowhere in this calculation. The fix is to deliver the clock properly, which is the job of the BUFG, or to add delay on the data path.</p>
+</section>
+<section id="what-the-analysis-still-leaves-out" class="level3" data-number="19.5.9">
+<h3 data-number="19.5.9" class="anchored" data-anchor-id="what-the-analysis-still-leaves-out"><span class="header-section-number">19.5.9</span> What the analysis still leaves out</h3>
+<p>Even with the PLL in the design, the report starts the clock at the BUFG output with <code>clock source latency 0.000</code> and <code>clock uncertainty 0.000</code>. The delay from the pin through the PLL to the BUFG is on no path. Launch and capture use edges of the same clock, so this delay is the same at both ends of every register-to-register path and cancels out. It would matter for I/O timing against an external device, or between two clock domains, and the SoC has neither: the UART, switches, and LEDs are slow and not timed. PLL jitter is not modelled either. A real PLL output edge wanders by tens to hundreds of picoseconds from cycle to cycle. Vivado would subtract this as clock uncertainty, F4PGA reports 0, so its slack is optimistic by that amount.</p>
+<p>So we treat a slack of a few hundred picoseconds as a warning, not as a pass. At 25 MHz the HIPV SoC has 15.6 ns of setup margin and is safe. At 50 MHz it is 3.7 ns short, and no margin can save it.</p>
+</section>
+</section>
+<section id="clocking-resources-on-the-nexys-a7-50t" class="level2" data-number="19.6">
+<h2 data-number="19.6" class="anchored" data-anchor-id="clocking-resources-on-the-nexys-a7-50t"><span class="header-section-number">19.6</span> Clocking resources on the Nexys A7-50T</h2>
+<div id="fig-xc7a50t-clocking" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-xc7a50t-clocking-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="../images/blocks/timing-xc7a50t-clocking.svg" class="img-fluid figure-img">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-xc7a50t-clocking-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;19.12: Clocking floorplan of the xc7a50t, schematic and not to scale. The die has six clock regions. CMTs and I/O banks sit in the outer columns, and the 32 BUFGs and the clock spine in the centre. Highlighted is the HIPV clock: pin E3 and the PLL in region X1Y1, a BUFG in the upper half of the centre column, and the spine and HROWs that reach every region.
+</figcaption>
+</figure>
+</div>
+<div id="tbl-xc7a50t-clocking" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-xc7a50t-clocking-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;19.4: Clocking resources of the xc7a50t (counts from the F4PGA device data) and what the HIPV SoC uses of them.
+</figcaption>
+<div aria-describedby="tbl-xc7a50t-clocking-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Resource</th>
+<th style="text-align: right;">On the xc7a50t</th>
+<th style="text-align: right;">Used by HIPV</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Clock regions</td>
+<td style="text-align: right;">6 (2 × 3)</td>
+<td style="text-align: right;">all 6</td>
+</tr>
+<tr class="even">
+<td>CMT (1 MMCM + 1 PLL each)</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">1 PLL (in X1Y1)</td>
+</tr>
+<tr class="odd">
+<td><code>BUFGCTRL</code> (BUFG, BUFGCE, BUFGMUX)</td>
+<td style="text-align: right;">32</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr class="even">
+<td><code>BUFH</code></td>
+<td style="text-align: right;">72 (12 per region)</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="odd">
+<td><code>BUFR</code> / <code>BUFIO</code></td>
+<td style="text-align: right;">20 / 20 (4 per I/O region)</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="even">
+<td><code>BUFMR</code></td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="odd">
+<td>Board oscillator</td>
+<td style="text-align: right;">100 MHz on E3</td>
+<td style="text-align: right;">yes</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>We close the chapter with an inventory of what the board gives us (<a href="#tbl-xc7a50t-clocking" class="quarto-xref">Table&nbsp;<span>19.4</span></a>, <a href="#fig-xc7a50t-clocking" class="quarto-xref">Figure&nbsp;<span>19.12</span></a>). The Nexys A7-50T has a single oscillator, 100 MHz on pin E3, which is a clock-capable pin. Every other clock has to be made inside the FPGA. The xc7a50t has six clock regions in two columns of three. Five of them have a clock management tile (CMT), each with one MMCM and one PLL. The top-right region has neither a CMT nor an I/O bank. The counts in the table come from the F4PGA device data for the part, and the placement from our 25 MHz build. The placer put the PLL in the CMT of region X1Y1, the same region as pin E3, so the input clock has only a short, dedicated path to travel. The BUFG it chose is in the upper half of the centre column, and from there the spine reaches all six regions, because the SoC is spread over the whole die.</p>
+<p>The HIPV SoC uses one PLL of ten clock managers and one BUFG of 32. That leaves plenty of room. A VGA controller, for example, needs a 25 MHz pixel clock. The same PLL could make it on <code>CLKOUT1</code>, and a second BUFG would distribute it. In this particular case the pixel clock equals the SoC clock, so we could simply share it. A clock with a different frequency, however, makes a second <strong>clock domain</strong>. Signals that cross from one domain to the other are no longer covered by the setup and hold analysis of this chapter, and need synchronizers, the topic of a later chapter.</p>
+</section>
+<section id="summary" class="level2" data-number="19.7">
+<h2 data-number="19.7" class="anchored" data-anchor-id="summary"><span class="header-section-number">19.7</span> Summary</h2>
+<p>Every path in a synchronous design runs from one register through combinational logic to another, and two inequalities govern it. The setup constraint ties the slowest path to the clock period and so sets the maximum frequency. The hold constraint guards the fastest path and does not depend on the clock at all. Clock skew makes both harder.</p>
+<p>The F4PGA flow reports both in plain text. We first check the clock periods in <code>top.sdc</code>, then the summary at the end of <code>route.log</code>, and, if anything is negative, the failing paths in <code>report_timing.setup.rpt</code> or <code>report_timing.hold.rpt</code>. The endpoint says which register fails, and the net names along the path say which RTL is responsible.</p>
+<p>For the HIPV SoC with the HW1 extensions, the critical path runs through the Execute stage, from the forwarded operand through the ALU and the JALR target into the PC register, and almost nine tenths of it is routing. It needs about 24 ns, which fails at 50 MHz by 3.7 ns and passes at 25 MHz with 15.6 ns to spare. The clock circuit makes this work on the board. The <code>PLLE2_ADV</code> makes the frequency, and the <code>BUFG</code> delivers it to every flip-flop at the same moment. Without it, the skew of ordinary routing produced a hold violation that no slower clock could have fixed. The BUFG is one of a family of clock buffers, from global to regional and I/O-only, and every clock in a design should come from a pin, a CMT, or one of them, never from logic. On the Nexys A7-50T, the SoC uses one PLL of ten clock managers and one BUFG of 32, so there is ample room for more clocks, at the price of crossing between clock domains. Finally, the software must be built for the clock the hardware really runs at.</p>
+
+
+</section>
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const a = window.document.createElement('a');
+      a.classList.add('top-right');
+      a.classList.add('quarto-color-scheme-toggle');
+      a.href = "";
+      a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      a.appendChild(i);
+      window.document.body.appendChild(a);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+        const codeEl = trigger.previousElementSibling.cloneNode(true);
+        for (const childEl of codeEl.children) {
+          if (isCodeAnnotation(childEl)) {
+            childEl.remove();
+          }
+        }
+        return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp('/' + window.location.host + '/');
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+<nav class="page-navigation">
+  <div class="nav-page nav-page-previous">
+      <a href="../chapters/09-cocotb-verification.html" class="pagination-link" aria-label="Verification with CocoTB">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text"><span class="chapter-number">18</span>&nbsp; <span class="chapter-title">Verification with CocoTB</span></span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../references.html" class="pagination-link" aria-label="References">
+        <span class="nav-page-text"><span class="chapter-number">20</span>&nbsp; <span class="chapter-title">References</span></span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+
+
+
+
+</body></html>
